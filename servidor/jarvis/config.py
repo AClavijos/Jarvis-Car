@@ -1,0 +1,57 @@
+"""Carga config.toml y la clave de API del .env."""
+
+import os
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from dotenv import load_dotenv
+
+CARPETA_SERVIDOR = Path(__file__).resolve().parent.parent
+
+
+@dataclass(frozen=True)
+class Config:
+    api_key: str
+    modelo: str
+    esfuerzo: str
+    max_tokens: int
+    modelo_resumen: str
+    esfuerzo_resumen: str
+    base_de_datos: Path
+    max_datos_en_contexto: int
+    max_resumenes_en_contexto: int
+    max_turnos_por_sesion: int
+    zona_horaria: ZoneInfo
+
+
+def cargar_config() -> Config:
+    load_dotenv(CARPETA_SERVIDOR / ".env")
+    api_key = os.environ.get("JARVIS_API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError(
+            "Falta JARVIS_API_KEY. Copia .env.example como .env y pon tu clave."
+        )
+
+    ruta = Path(os.environ.get("JARVIS_CONFIG", CARPETA_SERVIDOR / "config.toml"))
+    with open(ruta, "rb") as f:
+        datos = tomllib.load(f)
+
+    cerebro = datos["cerebro"]
+    memoria = datos["memoria"]
+    general = datos["general"]
+
+    return Config(
+        api_key=api_key,
+        modelo=cerebro["modelo"],
+        esfuerzo=cerebro["esfuerzo"],
+        max_tokens=int(cerebro["max_tokens"]),
+        modelo_resumen=cerebro.get("modelo_resumen", cerebro["modelo"]),
+        esfuerzo_resumen=cerebro.get("esfuerzo_resumen", "low"),
+        base_de_datos=CARPETA_SERVIDOR / memoria["base_de_datos"],
+        max_datos_en_contexto=int(memoria["max_datos_en_contexto"]),
+        max_resumenes_en_contexto=int(memoria["max_resumenes_en_contexto"]),
+        max_turnos_por_sesion=int(memoria["max_turnos_por_sesion"]),
+        zona_horaria=ZoneInfo(general["zona_horaria"]),
+    )

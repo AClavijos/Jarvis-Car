@@ -1,0 +1,16 @@
+[versions]
+agp = "9.5.3"
+carApp = "1.7.0"
+coreKtx = "1.19.1"
+lifecycle = "2.11.1"
+coroutines = "1.11.0"
+
+[libraries]
+androidx-car-app = { group = "androidx.car.app", name = "app", version.ref = "carApp" }
+androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
+androidx-lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycle" }
+kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
+
+[plugins]
+# AGP 9 compila Kotlin por sí mismo: no hace falta (ni se debe) aplicar org.jetbrains.kotlin.android.
+android-application = { id = "com.android.application", version.ref = "agp" }

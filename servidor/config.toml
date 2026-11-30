@@ -1,0 +1,32 @@
+# Configuración de Jarvis. La clave de API NO va aquí: va en .env (JARVIS_API_KEY).
+
+[cerebro]
+# Modelo de Claude. Para cambiarlo basta con editar esta línea y reiniciar el servidor.
+# Ejemplos: "claude-haiku-5-5" (barato y rápido), "claude-sonnet-5-5", "claude-opus-5-5".
+modelo = "claude-haiku-5-5"
+
+# Cuánto piensa el modelo antes de contestar: "low", "medium", "high".
+# "low" es lo más rápido y barato, y basta para charlar en el coche.
+esfuerzo = "low"
+
+# Tope de tokens por respuesta (incluye lo que piensa el modelo).
+max_tokens = 4096
+
+# Modelo y esfuerzo para resumir las conversaciones al cerrarlas.
+modelo_resumen = "claude-haiku-5-5"
+esfuerzo_resumen = "low"
+
+[memoria]
+# Ruta de la base de datos SQLite, relativa a esta carpeta.
+base_de_datos = "datos/jarvis.db"
+
+# Cuántos datos guardados y resúmenes de conversaciones anteriores se le pasan a Claude al empezar.
+max_datos_en_contexto = 100
+max_resumenes_en_contexto = 3
+
+# Al llegar a este número de turnos, la conversación se resume y se empieza otra
+# (para que cada llamada no arrastre un historial cada vez más largo).
+max_turnos_por_sesion = 30
+
+[general]
+zona_horaria = "Europe/Madrid"
