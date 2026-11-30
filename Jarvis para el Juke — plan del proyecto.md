@@ -40,14 +40,19 @@ Tres fases: primero que hable y recuerde, luego música y navegación, y por úl
 
 Dos piezas: la app del móvil hace de oído y boca, y el servidor del NAS hace de cabeza.
 
-**App Android (Kotlin + Car App Library)**: código en `app-android/`, escrito pero sin compilar todavía
+**App Android (Kotlin + Car App Library)**: código en `app-android/`, compila y funciona en el DHU
 
 - [x] Proyecto con un CarAppService y una pantalla simple con botón de micrófono
 - [x] Grabar del micro del coche con CarAudioRecord (permiso RECORD\_AUDIO)
 - [x] Pasar la voz a texto con el reconocimiento del propio Android
 - [x] Enviar el texto al servidor y recibir la respuesta
 - [x] Leer la respuesta en voz alta con el TextToSpeech de Android por los altavoces del coche
-- [ ] Compilar en Android Studio y corregir errores
+- [x] Compilar en Android Studio y corregir errores (faltaba la dependencia `app-projected`, necesaria para CarAudioRecord en Android Auto)
+- [x] Probar en el PC con el DHU: saluda, escucha, responde y usa herramientas
+- [x] Icono propio (propuesta A, "Anillo") como icono adaptativo con versión monocroma
+- [x] Pantalla nueva (propuesta B): plantilla de mensaje con un icono grande por estado y botones Hablar/Listo y Parar
+- [ ] Probar la pantalla nueva en el DHU (sobre todo que Android Auto no se queje de demasiados cambios de pantalla)
+- [ ] Voz de Google Cloud (Chirp 3 HD) en vez de la del móvil: ver «Voz de Jarvis»
 - [ ] Probar en el Juke con el modo desarrollador de Android Auto
 
 **Servidor (Python + FastAPI)**: código en `servidor/`, funcionando en el PC y probado con la API real
@@ -120,26 +125,53 @@ La memoria (`servidor/datos/jarvis.db`) tampoco está en GitHub: en un PC nuevo,
 
 1. Instalar Android Studio (la versión estable más reciente).
 2. Abrir la carpeta `app-android/` con Open, no con New project.
-3. En `app-android/gradle.properties`, cambiar `jarvis.servidor=http://CAMBIA-ESTO:8000` por la dirección de Tailscale del PC.
-4. Dejar que sincronice Gradle y compilar. Este paso no se ha hecho nunca: es normal que salga algún error y haya que corregirlo.
+3. En `app-android/gradle.properties`, `jarvis.servidor` apunta al PC de sobremesa por Tailscale (`http://desktop-o92ukmo:8000`). Si el servidor corre en otra máquina (otro PC, el NAS), cambiarlo por su nombre en Tailscale.
+4. Dejar que sincronice Gradle y compilar. Desde la terminal también se puede: `gradlew installDebug` con `JAVA_HOME` apuntando al Java de Android Studio (`C:\Program Files\Android\Android Studio\jbr`).
 5. Instalar en el Pixel por USB. La app no tiene pantalla en el móvil, así que en la configuración de ejecución hay que poner Launch: Nothing.
 6. Probar primero en el PC con el Desktop Head Unit (DHU) de Android Studio, que simula la pantalla del coche, y luego en el Juke con el modo desarrollador de Android Auto y Fuentes desconocidas activado.
 
-**Versiones elegidas (noviembre 2026):** AGP 9.5.3, Gradle 9.9.3, Car App Library 1.7.0, compileSdk 36, minSdk 33 (Android 13). AGP 9 compila Kotlin por su cuenta, así que no se aplica el plugin `org.jetbrains.kotlin.android`. Si Android Studio propone actualizar versiones, se puede aceptar.
+**Versiones elegidas (noviembre 2026):** AGP 9.5.3, Gradle 9.9.3, Car App Library 1.7.0, compileSdk 37, targetSdk 36, minSdk 33 (Android 13). AGP 9 compila Kotlin por su cuenta, así que no se aplica el plugin `org.jetbrains.kotlin.android`. Si Android Studio propone actualizar versiones, se puede aceptar.
+
+**Probar con el DHU (pantalla del coche en el PC)**
+
+1. En el móvil, en los ajustes de Android Auto (en inglés si el móvil está en inglés): activar el modo desarrollador tocando 10 veces en la versión, luego menú ⋮ → *Developer settings* → *Unknown sources*, y menú ⋮ → *Start head unit server*.
+2. Móvil conectado por USB con depuración USB aceptada. Si Windows solo lo ve por Bluetooth, es el cable o el puerto.
+3. En el PC: `adb forward tcp:5277 tcp:5277` y abrir `%LOCALAPPDATA%\Android\Sdk\extras\google\auto\desktop-head-unit.exe` en su propia ventana (si se lanza sin consola, se cierra al momento).
+4. El micro del PC hace de micro del coche; el permiso de micrófono se acepta en el móvil.
 
 **Puntos de la app que hay que vigilar en las primeras pruebas**
 
 - **Reconocimiento de voz:** el audio del micro del coche se pasa al reconocimiento de Android por una tubería, una función de Android 13 en modo por segmentos. Si no devuelve texto, es lo primero que hay que revisar (log `JarvisOido`).
 - **Fin de la frase:** lo detecta la propia app por el volumen: 1,3 s de silencio después de hablar. Si te corta o tarda en reaccionar, se ajustan las constantes de `DetectorDeSilencio` en `Oido.kt`.
 - **Categoría:** la app se declara como categoría IOT para que Android Auto la acepte. Para pruebas con Fuentes desconocidas basta; publicarla en Play sería otro tema.
-- **Pantalla:** lleva una sola fila de texto y un botón Hablar. Si Android Auto se queja de demasiados cambios de pantalla, mirar las reglas de refresco de plantillas.
+- **Pantalla:** es siempre la misma plantilla de mensaje con la misma cabecera, para que cada cambio de estado cuente como refresco. Si Android Auto se queja de demasiados cambios de pantalla, volver a la plantilla de panel (la versión anterior de `JarvisScreen.kt`).
+- **Al irte a otra app:** Jarvis termina la frase que estaba diciendo, pero deja de escuchar.
 
 ## Próximos pasos
 
-1. Compilar la app en el otro PC y probarla con el DHU.
-2. Probarla en el Juke.
-3. Docker para el servidor y llevarlo al NAS (falta saber qué NAS es).
-4. Fase 2: Spotify y Waze.
+1. Elegir la voz de Google Cloud y montarla (ver «Voz de Jarvis»).
+2. Probar la pantalla nueva en el DHU.
+3. Probarla en el Juke.
+4. Docker para el servidor y llevarlo al NAS (falta saber qué NAS es).
+5. Fase 2: Spotify y Waze.
+
+## Diseño (decidido)
+
+Propuestas en el lienzo de diseño: [Jarvis — icono y pantalla de Android Auto](https://claude.ai/artifact/KmtCUMmr76MA5Kmy4UZLgP).
+
+- **Icono:** A, "Anillo": dos arcos finos, un aro interior y un núcleo, en cian `#4FD1FF` sobre azul noche `#0E1726`. No tiene nada que ver con el Juke.
+- **Pantalla:** B, icono grande que cambia con el estado (escuchando, pensando, hablando, esperando), el texto debajo y los botones Hablar/Listo y Parar.
+- Android Auto no deja dibujar una interfaz propia: solo plantillas, y él pone letra y colores. La única excepción son las apps de navegación, y declarar Jarvis así le quitaría el sitio a Waze, así que se descarta.
+
+## Voz de Jarvis
+
+Las voces del motor de Google del móvil no convencen. Plan: **Google Cloud Text-to-Speech con una voz Chirp 3 HD** en castellano de España.
+
+- **Precio:** 1 millón de caracteres gratis al mes en Chirp 3 HD; después, 30 $ por millón. Jarvis gastaría unos 45.000 al mes (diez respuestas al día): 0 €. Hay que activar la facturación del proyecto aunque no se gaste nada. Precios: [cloud.google.com/text-to-speech/pricing](https://cloud.google.com/text-to-speech/pricing).
+- **Cómo irá:** el servidor pide el audio a Google y se lo manda al móvil junto con el texto; si falla, el móvil usa su propia voz como respaldo.
+- **Protecciones:** presupuesto con aviso en Google Cloud y tope de caracteres al mes en el servidor (al llegar, vuelve a la voz del móvil).
+- **Pendiente:** elegir la voz (nombre exacto, tipo `es-ES-Chirp3-HD-…`, y velocidad) en el cuadro de prueba de [cloud.google.com/text-to-speech](https://cloud.google.com/text-to-speech); crear el proyecto de Google Cloud con la API Cloud Text-to-Speech activada y una clave de API, que irá en `servidor/.env`.
+- Descartadas por ahora: ElevenLabs (la más natural, pero de pago, unos 5 $ al mes) y Azure (también gratis a este uso). No se clona la voz de ninguna persona real.
 
 ## Preparación antes de programar
 
@@ -148,7 +180,7 @@ Seis cosas que dejar listas antes de escribir código:
 1. **Clave de Claude:** entrar en [platform.claude.com](https://platform.claude.com), cargar unos 5 $ de crédito, poner un límite de gasto mensual y crear una clave llamada `jarvis-nas`.
 2. **Tailscale:** instalarlo en el NAS y en el Pixel para que se vean desde cualquier sitio.
 3. **NAS:** confirmar que puede ejecutar Docker.
-4. **Android Studio:** actualizado, con la librería `androidx.car.app` (pendiente de instalar en el otro PC).
+4. **Android Studio:** instalado en el PC de sobremesa (`DESKTOP-O92UKMO`), con el DHU.
 5. **Modo desarrollador de Android Auto en el Pixel:** Ajustes → Aplicaciones → Android Auto → Ajustes adicionales en la aplicación → tocar 10 veces en la versión → menú de tres puntos → Ajustes para desarrolladores → activar Fuentes desconocidas. Si la app no aparece en el coche: la herramienta UnknownAuto o una pista de pruebas interna de Google Play.
 6. **Repositorio privado en GitHub** para el código de la app y del servidor.
 
@@ -178,5 +210,6 @@ Nada de esto bloquea empezar la fase 1, salvo confirmar que el NAS ejecuta Docke
 - [ ] Marca y modelo del NAS, y si ejecuta Docker
 - [x] Definir la personalidad de Jarvis: cómo habla, cómo te llama, qué carácter tiene
 - [ ] Decidir si añadir un mando Bluetooth propio en el volante
-- [ ] Decidir si basta la voz del móvil o probar una voz de pago más adelante
+- [x] Decidir la voz: Google Cloud Chirp 3 HD (falta elegir cuál)
+- [x] Icono y pantalla: propuesta A y pantalla B
 - [ ] Antes de la fase 3: comprobar con Car Scanner qué datos y módulos lee el Juke

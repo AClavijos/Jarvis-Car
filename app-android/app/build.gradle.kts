@@ -6,7 +6,7 @@ val servidor = providers.gradleProperty("jarvis.servidor").get()
 
 android {
     namespace = "dev.jarvis.juke"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "dev.jarvis.juke"
@@ -25,6 +25,7 @@ android {
 
 dependencies {
     implementation(libs.androidx.car.app)
+    implementation(libs.androidx.car.app.projected)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.kotlinx.coroutines.android)

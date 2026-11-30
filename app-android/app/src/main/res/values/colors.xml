@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Fondo del icono y color de acento de Jarvis (propuesta A del diseño). -->
+    <color name="jarvis_fondo">#FF0E1726</color>
+    <color name="jarvis_acento">#FF4FD1FF</color>
+</resources>

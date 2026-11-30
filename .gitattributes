@@ -1,0 +1,4 @@
+# gradlew tiene que tener finales de línea de Unix para funcionar en Linux/Mac (el NAS).
+/app-android/gradlew text eol=lf
+*.bat text eol=crlf
+*.jar binary

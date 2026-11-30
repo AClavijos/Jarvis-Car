@@ -121,6 +121,7 @@ class Oido(private val carContext: CarContext) {
     fun cancelar() {
         grabando = false
         alTerminar = null
+        turno++ // la espera de resultado del turno cancelado ya no hace nada
         limpiar()
     }
 

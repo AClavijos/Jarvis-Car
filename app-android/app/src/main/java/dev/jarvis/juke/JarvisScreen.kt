@@ -3,13 +3,13 @@ package dev.jarvis.juke
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.pm.PackageManager
+import androidx.annotation.DrawableRes
 import androidx.car.app.CarContext
 import androidx.car.app.Screen
 import androidx.car.app.model.Action
 import androidx.car.app.model.CarIcon
-import androidx.car.app.model.Pane
-import androidx.car.app.model.PaneTemplate
-import androidx.car.app.model.Row
+import androidx.car.app.model.Header
+import androidx.car.app.model.MessageTemplate
 import androidx.car.app.model.Template
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.IconCompat
@@ -19,24 +19,33 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 
 /**
- * La única pantalla de Jarvis en el coche: muestra qué está haciendo y lo último que se ha dicho,
- * con un botón para hablar. Al abrirse saluda y se pone a escuchar.
+ * La única pantalla de Jarvis en el coche (diseño "B"): un icono grande que cambia con el estado,
+ * el texto de lo que está pasando y dos botones, Hablar (o Listo mientras escucha) y Parar.
+ * Al abrirse saluda y se pone a escuchar.
  *
- * La estructura de la plantilla (título, una fila y un botón) no cambia nunca: así Android Auto
- * trata cada cambio como un refresco de la misma pantalla y no como una pantalla nueva.
+ * Siempre es la misma plantilla (MessageTemplate) con la misma cabecera, para que Android Auto
+ * trate cada cambio como un refresco de la pantalla y no como una pantalla nueva.
  */
 class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycleObserver {
 
-    private enum class Estado(val texto: String) {
-        CONECTANDO("Conectando…"),
-        HABLANDO("Jarvis"),
-        ESCUCHANDO("Te escucho…"),
-        PENSANDO("Pensando…"),
-        ESPERANDO("Pulsa Hablar para seguir"),
+    private enum class Estado(@param:DrawableRes val icono: Int) {
+        CONECTANDO(R.drawable.ic_estado_piensa),
+        HABLANDO(R.drawable.ic_estado_habla),
+        ESCUCHANDO(R.drawable.ic_estado_escucha),
+        PENSANDO(R.drawable.ic_estado_piensa),
+        ESPERANDO(R.drawable.ic_estado_espera),
     }
 
     private var estado = Estado.CONECTANDO
-    private var ultimoTexto = ""
+
+    /** Lo último que ha dicho Jarvis. */
+    private var ultimaRespuesta = ""
+
+    /** Lo último que has dicho tú. */
+    private var ultimaPregunta = ""
+
+    /** Sube cada vez que se pregunta o se pulsa Parar: una respuesta de una consulta anterior se descarta. */
+    private var consulta = 0
 
     private val cliente = ClienteJarvis(BuildConfig.SERVIDOR_URL)
     private val voz = Voz(carContext)
@@ -56,41 +65,72 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
         }
     }
 
+    /**
+     * Al irte a otra app (Waze, música…) Jarvis queda en segundo plano: termina de decir lo que
+     * estaba diciendo, pero deja de escuchar para no tener el micro abierto sin que lo veas.
+     */
+    override fun onStop(owner: LifecycleOwner) {
+        if (estado == Estado.ESCUCHANDO) {
+            oido.cancelar()
+            cambiar(Estado.ESPERANDO)
+        }
+    }
+
     override fun onDestroy(owner: LifecycleOwner) {
         oido.cancelar()
         voz.liberar()
     }
 
     override fun onGetTemplate(): Template {
-        val fila = Row.Builder().setTitle(estado.texto)
-        if (ultimoTexto.isNotBlank()) fila.addText(ultimoTexto)
+        val mensaje = when (estado) {
+            Estado.CONECTANDO -> "Conectando…"
+            Estado.ESCUCHANDO -> "Te escucho…"
+            Estado.PENSANDO -> "Pensando…\nTú: $ultimaPregunta"
+            Estado.HABLANDO, Estado.ESPERANDO -> ultimaRespuesta.ifBlank { "Pulsa Hablar cuando quieras." }
+        }
 
-        val hablar = Action.Builder()
-            .setTitle("Hablar")
-            .setIcon(
-                CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ic_mic)).build(),
-            )
+        val principal = Action.Builder()
+            .setTitle(if (estado == Estado.ESCUCHANDO) "Listo" else "Hablar")
+            .setIcon(icono(R.drawable.ic_mic))
             .setFlags(Action.FLAG_PRIMARY)
             .setOnClickListener { alPulsarHablar() }
             .build()
 
-        val panel = Pane.Builder()
-            .addRow(fila.build())
-            .addAction(hablar)
+        val parar = Action.Builder()
+            .setTitle("Parar")
+            .setOnClickListener { alPulsarParar() }
             .build()
 
-        return PaneTemplate.Builder(panel)
+        val cabecera = Header.Builder()
             .setTitle("Jarvis")
-            .setHeaderAction(Action.APP_ICON)
+            .setStartHeaderAction(Action.APP_ICON)
+            .build()
+
+        return MessageTemplate.Builder(mensaje)
+            .setHeader(cabecera)
+            .setIcon(icono(estado.icono))
+            .addAction(principal)
+            .addAction(parar)
             .build()
     }
 
+    private fun icono(@DrawableRes id: Int): CarIcon =
+        CarIcon.Builder(IconCompat.createWithResource(carContext, id)).build()
+
     private fun alPulsarHablar() {
-        when (estado) {
-            Estado.ESCUCHANDO -> oido.parar() // ya has terminado: se procesa lo dicho
-            Estado.PENSANDO -> Unit // espera a la respuesta
-            else -> escuchar() // si está hablando, se le corta y te escucha
+        if (estado == Estado.ESCUCHANDO) {
+            oido.parar() // ya has terminado: se procesa lo dicho
+        } else {
+            escuchar() // si está hablando o pensando, se le corta y te escucha
         }
+    }
+
+    /** Corta lo que esté haciendo (hablar, escuchar o esperar respuesta) y se queda esperando. */
+    private fun alPulsarParar() {
+        consulta++
+        voz.callar()
+        oido.cancelar()
+        cambiar(Estado.ESPERANDO)
     }
 
     private fun cambiar(nuevo: Estado) {
@@ -99,7 +139,7 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
     }
 
     private fun decir(texto: String, escucharDespues: Boolean) {
-        ultimoTexto = texto
+        ultimaRespuesta = texto
         cambiar(Estado.HABLANDO)
         voz.hablar(texto) {
             if (escucharDespues) escuchar() else cambiar(Estado.ESPERANDO)
@@ -107,6 +147,7 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
     }
 
     private fun escuchar() {
+        consulta++
         voz.callar()
         if (tienePermisoMicro()) {
             escucharYa()
@@ -135,15 +176,17 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
     }
 
     private fun preguntar(texto: String) {
-        ultimoTexto = "Tú: $texto"
+        ultimaPregunta = texto
         cambiar(Estado.PENSANDO)
+        val miConsulta = ++consulta
         lifecycleScope.launch {
             val respuesta = try {
                 cliente.enviar(texto)
             } catch (e: ErrorServidor) {
                 e.message.orEmpty()
             }
-            decir(respuesta, escucharDespues = false)
+            // Si mientras tanto has pulsado Parar o Hablar, esta respuesta ya no interesa.
+            if (miConsulta == consulta) decir(respuesta, escucharDespues = false)
         }
     }
 
