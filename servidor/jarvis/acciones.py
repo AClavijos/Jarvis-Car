@@ -77,6 +77,31 @@ MOVIL = [
         "strict": True,
     },
     {
+        "name": "anadir_parada",
+        "description": (
+            "Añade una parada antes del destino en la ruta que ya lleva en marcha (por ejemplo, "
+            "pasar por una gasolinera). Waze solo admite una parada y le pregunta si es una "
+            "parada o un viaje nuevo: él tiene que tocar 'Añadir parada'."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "lugar": {
+                    "type": "string",
+                    "description": (
+                        "Un sitio concreto como se buscaría en un mapa ('Badalona', 'Mercadona "
+                        "Granollers'), o solo el tipo de sitio si le vale cualquiera de camino "
+                        "('gasolinera', 'gasolinera Repsol', 'cafetería'): sin ciudad, para que "
+                        "Waze lo busque cerca de donde va, no en el destino."
+                    ),
+                }
+            },
+            "required": ["lugar"],
+            "additionalProperties": False,
+        },
+        "strict": True,
+    },
+    {
         "name": "responder_mensaje",
         "description": (
             "Contesta por texto a una conversación de la lista de mensajes recibidos (WhatsApp, "
@@ -113,6 +138,11 @@ _RESULTADOS = {
     "navegar": (
         "Enviado al móvil: abrirá la navegación cuando termines de hablar. Aún no sabes si ha "
         "ido bien, así que no lo afirmes: di solo algo como 'Vamos para allá'."
+    ),
+    "anadir_parada": (
+        "Enviado al móvil: Waze le preguntará en pantalla cuando termines de hablar. Dile solo, "
+        "en pocas palabras, que toque 'Añadir parada' (por ejemplo: 'Te la pongo, toca Añadir "
+        "parada'). No digas que ya está añadida."
     ),
     "responder_mensaje": (
         "Preparado: el móvil le leerá el mensaje y le pedirá confirmación. No añadas nada: "

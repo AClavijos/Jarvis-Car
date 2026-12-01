@@ -54,7 +54,7 @@ Dos piezas: la app del móvil hace de oído y boca, y el servidor del NAS hace d
 - [x] Pantalla nueva (propuesta B): plantilla de mensaje con un icono grande por estado y botones Hablar/Listo y Parar
 - [ ] Probar la pantalla nueva en el DHU (sobre todo que Android Auto no se queje de demasiados cambios de pantalla)
 - [ ] Voz de Google Cloud (Chirp 3 HD) en vez de la del móvil: ver «Voz de Jarvis»
-- [ ] Probar en el Juke con el modo desarrollador de Android Auto
+- [x] Probar en el Juke (1 de diciembre de 2026): saluda, entiende, contesta y abre Waze. Instalada con UnknownAuto (ver «Instalar en el Pixel para el coche»)
 
 **Servidor (Python + FastAPI)**: código en `servidor/`, funcionando en el PC y probado con la API real
 
@@ -148,8 +148,33 @@ La memoria (`servidor/datos/jarvis.db`) tampoco está en GitHub: en un PC nuevo,
 - **Pantalla:** es siempre la misma plantilla de mensaje con la misma cabecera, para que cada cambio de estado cuente como refresco. Si Android Auto se queja de demasiados cambios de pantalla, volver a la plantilla de panel (la versión anterior de `JarvisScreen.kt`).
 - **Al irte a otra app:** Jarvis termina la frase que estaba diciendo, pero deja de escuchar.
 
+## Instalar en el Pixel para el coche (UnknownAuto)
+
+En el Juke, Android Auto no enseña la app de coche de Jarvis si se instala desde Android Studio, ni con Fuentes desconocidas activado: solo aparecía la parte de música, vacía («No items»). Hace falta que Android crea que viene de Google Play, y eso lo hace UnknownAuto (con Shizuku).
+
+1. En Android Auto: modo desarrollador y **Fuentes desconocidas** activado (sin esto, ni siquiera sale la parte de música).
+2. Compilar: Build → Generate App Bundles or APKs → **Generate APKs**. El bueno es `app/build/outputs/apk/debug/app-debug.apk` (unos 11 MB, paquete `dev.jarvis.juke`). **No** el de `androidTest` (unos 50 KB, paquete `dev.jarvis.juke.test`): ese no tiene pantalla ni icono.
+3. Pasar el APK al Pixel. Si la firma cambia (compilado en otro PC), desinstalar antes el Jarvis que haya.
+4. Shizuku en marcha (depuración inalámbrica → Start; tras reiniciar el móvil hay que volver a darle a Start).
+5. UnknownAuto → Load APK… → comprobar que el paquete es `dev.jarvis.juke` → Install → Play Protect: Más detalles → Instalar sin analizar → tiene que salir ✔.
+6. Abrir Jarvis una vez en el móvil y dar los permisos. Para leer mensajes: Ajustes → Aplicaciones → Jarvis → ⋮ → **Permitir ajustes restringidos**, y luego Acceso a notificaciones → Jarvis.
+7. **Cada vez que cambie el código** hay que reinstalar con UnknownAuto: "Run" desde Android Studio quita la marca de Play y el coche deja de verla.
+
+## Prueba en el Juke y arreglos pendientes
+
+Primera prueba en el coche el 1 de diciembre de 2026: funciona. Revisadas las conversaciones en `servidor/datos/jarvis.db`.
+
+- [x] **Herramienta `anadir_parada` (prioridad; sin ñ porque la API de Claude no la admite en nombres de herramienta).** Waze solo admite una parada por ruta, y sus enlaces (`waze.com/ul`) no la aceptan. Probar la orden estándar de navegación de Android Auto (la misma que usa `navegar`, `androidx.car.app.action.NAVIGATE`) añadiendo `intent=add_a_stop`, como hace Gemini con las apps de mapas: por ejemplo `geo:0,0?q=<lugar>&intent=add_a_stop`, y también con coordenadas (`geo:lat,lng?q=lat,lng&intent=add_a_stop`). Probar en el DHU con una ruta ya en marcha: si Waze la añade como parada, perfecto; si cambia el destino, no sirve con Waze. En ese caso, probar con Google Maps y decidir. **Probado con Waze en el DHU (1 de diciembre de 2026):** con una ruta en marcha, una búsqueda por nombre (`geo:0,0?q=Badalona`) hace que Waze pregunte «New drive / Add a stop», y tocando «Add a stop» la parada queda bien. `intent=add_a_stop` no cambia nada (pregunta igual sin él). Con coordenadas (`geo:lat,lng`, `geo:lat,lng?q=lat,lng` o `geo:0,0?q=lat,lng`) cambia el destino sin preguntar. O sea: con Waze, parada con un toque y sin poder saltarlo por orden de otra app. **Google Maps** con `geo:0,0?q=Badalona&intent=add_a_stop` la añade sola, sin preguntar. **Decidido:** seguir con Waze y tocar «Añadir parada»; saltar el toque solo sería posible pulsando el botón con el servicio de accesibilidad (frágil, y no se sabe si llega a la pantalla del coche), descartado por ahora. **Hecho:** herramienta `anadir_parada` en el servidor (Jarvis dice «Te la pongo, toca Añadir parada») y en la app (`Accion.Parada`, manda `geo:0,0?q=<lugar>&intent=add_a_stop` por nombre, sin coordenadas). Probado por voz en el DHU ("méteme cualquier gasolinera…"): Jarvis dice «toca Añadir parada» y Waze pregunta. Para un tipo de sitio («gasolinera», «cafetería») manda solo el tipo, sin ciudad, para que Waze busque cerca y no en el destino. Si en la misma frase pide destino y parada, la app abre el destino y 4 s después manda la parada (pendiente de probar). Para probar sin hablar hay un gancho solo en la versión de depuración: `adb shell am broadcast -a dev.jarvis.juke.PRUEBA_NAVEGAR --es uri "'geo:0,0?q=...'"` (Jarvis tiene que haberse abierto antes). Ajustar la personalidad: con Waze, una sola parada, y no puede elegir rutas alternativas (eso sigue siendo a mano).
+- [ ] **La primera frase llega mal:** "EPA hola Jarvis" se transcribió como "Pepa hola service", y otra vez salió "Fernan acocha". Parece que se pierde el principio. Probar: un pitido o un "dime" justo cuando ya escucha de verdad, idioma fijo `es-ES`, y "Jarvis" como palabra preferente en el reconocimiento (`EXTRA_BIASING_STRINGS`, Android 13+). Revisar el log `JarvisOido`.
+- [ ] **Sesiones vacías:** quedaron sesiones abiertas con 0 turnos (las 12, 13 y 14), de las pruebas en que la app se quedaba tiesa. Crear la sesión con el primer mensaje, o cerrar sola la que quede vacía.
+- [ ] **La memoria no guarda nada:** `datos` y `recordatorios` siguen vacías. Jarvis ofreció guardar la dirección de la EMT Granollers y no lo hizo; además la llamó "trabajo" y es donde Arnau estudia. Que guarde por su cuenta los datos útiles (sitios habituales) o que pregunte "¿lo guardo?" y lo haga si dice que sí.
+- [x] **"La API ha rechazado la petición" (1 de diciembre de 2026):** al pulsar Hablar mientras Jarvis pensaba, llegaron dos mensajes a la vez de la misma conversación y se guardaron entrelazados; la API rechaza entonces toda la sesión (los bloques de pensamiento quedan ligados a otro historial). Arreglado en `cerebro.py`: un cerrojo por sesión (se atienden de uno en uno) y, si aun así la API rechaza el historial, se cierra la sesión y se sigue en una nueva.
+- [x] **Al ir a Waze, a veces deja de escuchar (error 11 del reconocedor):** al pasar del micro del coche al del móvil, el reconocedor nuevo fallaba nada más empezar y cortaba la conversación. Arreglado en la app: se ignora lo que llega de un reconocedor de un turno anterior, y si falla al cambiar de micro se vuelve a intentar una vez. Pendiente de comprobar.
+- [ ] **Parte de música vacía («No items»):** que muestre un elemento "Hablar con Jarvis" que arranque la conversación al tocarlo.
+
 ## Próximos pasos
 
+0. Hacer los arreglos de «Prueba en el Juke y arreglos pendientes», empezando por `añadir_parada`.
 1. Probar el modo conversación con la tarjeta del lateral en el DHU y en el Juke (ver «Jarvis sin tapar Waze»).
 2. Probar en el DHU lo que falta de la fase 2: Spotify por la API, que Waze arranque la ruta solo y contestar un WhatsApp.
 3. Replicar lo demás de Gemini (ver «Jarvis como único asistente»).
@@ -189,7 +214,7 @@ Programada (app 0.2). Probada el 1 de diciembre de 2026 en el DHU: la navegació
 
 - **Cómo funciona:** Claude tiene cuatro herramientas nuevas (`poner_musica`, `controlar_musica`, `navegar`, `responder_mensaje`). La música la hace el servidor; la navegación y los mensajes los devuelve como `acciones` junto a la respuesta, y la app los hace después de decir la respuesta.
 - **Spotify (por la API oficial):** Spotify ignora las órdenes de "buscar y reproducir" de otras apps del móvil (probadas la sesión multimedia y el intent `MEDIA_PLAY_FROM_SEARCH`: ninguna hace nada). Por eso lo hace el servidor (`servidor/jarvis/spotify.py`): busca (en el mercado `ES`; `from_token` da error de permisos) y reproduce en el móvil, que es el dispositivo "Smartphone" de Spotify Connect. Busca también entre tus playlists. Necesita Premium y Spotify abierto en el móvil. App "Jarvis" creada en developer.spotify.com con la Redirect URI `http://127.0.0.1:8888/callback`; claves en `servidor/.env` (`SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` y `SPOTIFY_REFRESH_TOKEN`, que saca `spotify_login.py`). Vinculado el 1 de diciembre de 2026. En el NAS hay que copiar esas tres líneas al `.env`.
-- **Navegación:** la orden estándar de Android Auto para navegar (`ACTION_NAVIGATE`). Abre Waze (comprobado). Con `geo:0,0?q=destino` Waze solo enseña la lista de resultados, así que la app busca antes las coordenadas con el geocodificador de Android (`Lugares.kt`, gratis y sin clave, limitado a España) y manda `geo:lat,lng`. Pendiente de comprobar que así arranque la ruta sola. Waze no admite paradas intermedias por orden de otra app.
+- **Navegación:** la orden estándar de Android Auto para navegar (`ACTION_NAVIGATE`). Abre Waze (comprobado). Con `geo:0,0?q=destino` Waze solo enseña la lista de resultados, así que la app busca antes las coordenadas con el geocodificador de Android (`Lugares.kt`, gratis y sin clave, limitado a España) y manda `geo:lat,lng`. Pendiente de comprobar que así arranque la ruta sola. Paradas (`anadir_parada`): se mandan por nombre, y Waze pregunta «viaje nuevo o parada»; hay que tocar «Añadir parada» (ver «Prueba en el Juke y arreglos pendientes»).
 - **Mensajes:** `OyenteNotificaciones` lee las de WhatsApp, WhatsApp Business, Telegram, Discord y Signal (lista en `Buzon.APPS`). Solo en memoria, nada se guarda. Lo que llegó antes de abrir Jarvis no se lee. Tras leer un mensaje de una persona (no de un grupo) Jarvis escucha por si quieres contestar. Los mensajes van al servidor solo con tu siguiente pregunta, y no entran en los resúmenes.
 - **Confirmación:** antes de enviar, Jarvis dice "¿Le mando a Laura: …?" y escucha. Sí, vale, mándalo… envía; no, cancela, déjalo… no envía; otra cosa ("no, dile mejor que…") se trata como una petición nueva. Si no oye nada, no envía. En pantalla salen también los botones Enviar y No enviar.
 - **Permiso necesario (una vez):** en el Pixel, Ajustes → Notificaciones → Acceso a notificaciones → Jarvis. Si falta, Jarvis lo avisa al saludar. Por USB también vale: `adb shell cmd notification allow_listener dev.jarvis.juke/dev.jarvis.juke.OyenteNotificaciones`.
@@ -234,7 +259,7 @@ No usar dos asistentes: Jarvis replica lo que hace Gemini y después se personal
 | Llamar | Contactos del móvil y llamada por Android Auto | Por hacer, fácil |
 | Calendario | Calendario del móvil | Por hacer |
 | Recordatorios que avisan solos | Aviso en el móvil y en voz si vas en el coche | Por hacer |
-| Paradas en la ruta | Waze no lo permite por orden de otra app | No se puede |
+| Paradas en la ruta | Waze pregunta «viaje nuevo o parada» y hay que tocar «Añadir parada» (Google Maps la añade sola) | Hecho, pendiente de probar por voz |
 | WhatsApp a quien no te ha escrito | Solo con el servicio de accesibilidad (frágil) | Por decidir |
 | SMS | — | Descartado (decidirlo de nuevo si hace falta) |
 

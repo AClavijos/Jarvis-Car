@@ -33,6 +33,11 @@ class Jarvis:
         self.memoria = Memoria(config.base_de_datos, config.zona_horaria)
         self.cliente = anthropic.Anthropic(api_key=config.api_key)
         self._cerrojo_resumen = threading.Lock()
+        # Un cerrojo por sesión: dos mensajes a la vez de la misma conversación se atienden por
+        # turno. Si no, se guardan entrelazados y la API rechaza la sesión entera (los bloques de
+        # pensamiento quedan ligados a un historial que ya no coincide).
+        self._cerrojos: dict[int, threading.Lock] = {}
+        self._cerrojo_cerrojos = threading.Lock()
         self.spotify = Spotify(*config.spotify) if config.spotify else None
         if self.spotify is None:
             log.info("Spotify sin vincular: la música no funcionará (ver spotify_login.py)")
@@ -92,6 +97,28 @@ class Jarvis:
         Devuelve el id de sesión (puede ser otro), la respuesta y las acciones para el móvil.
         """
         sesion_id = self._sesion_utilizable(sesion_id) or self.memoria.crear_sesion()
+        with self._cerrojo(sesion_id):
+            try:
+                return self._turno(sesion_id, texto, recibidos)
+            except anthropic.BadRequestError as e:
+                if not self.memoria.mensajes(sesion_id):
+                    raise
+                # Historial que la API ya no acepta: se cierra y se sigue en una sesión nueva
+                # antes que dejar a Jarvis atascado hasta que se abra otra.
+                log.error("Sesión %s rechazada por la API (%s); se sigue en otra", sesion_id, e.message)
+                self.memoria.cerrar_sesion(sesion_id)
+        sesion_id = self.memoria.crear_sesion()
+        with self._cerrojo(sesion_id):
+            return self._turno(sesion_id, texto, recibidos)
+
+    def _cerrojo(self, sesion_id: int) -> threading.Lock:
+        with self._cerrojo_cerrojos:
+            return self._cerrojos.setdefault(sesion_id, threading.Lock())
+
+    def _turno(
+        self, sesion_id: int, texto: str, recibidos: str | None
+    ) -> tuple[int, str, list[dict]]:
+        """Un turno completo en una sesión: llamadas a Claude y herramientas hasta la respuesta."""
         sistema = self._sistema(sesion_id)
         historial = self.memoria.mensajes(sesion_id)
 

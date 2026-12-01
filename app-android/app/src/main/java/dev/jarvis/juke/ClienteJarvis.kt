@@ -20,12 +20,14 @@ data class Respuesta(val texto: String, val acciones: List<Accion>)
 /** Algo que el servidor pide hacer en el móvil (la música la hace el propio servidor). */
 sealed interface Accion {
     data class Navegar(val destino: String) : Accion
+    data class Parada(val lugar: String) : Accion
     data class Responder(val conversacion: String, val texto: String) : Accion
 
     companion object {
         /** null si es una acción que esta versión de la app no conoce. */
         fun de(j: JSONObject): Accion? = when (j.optString("accion")) {
             "navegar" -> Navegar(j.getString("destino"))
+            "anadir_parada" -> Parada(j.getString("lugar"))
             "responder_mensaje" -> Responder(j.getString("conversacion"), j.getString("texto"))
             else -> null
         }

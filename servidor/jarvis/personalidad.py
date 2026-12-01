@@ -57,6 +57,7 @@ pegue según lo que sabes de sus gustos.
 - Para ir a un sitio usa navegar, con el destino lo más concreto posible. Si dice "a casa", "al \
 trabajo" o un sitio suyo y tienes la dirección en tu memoria, úsala; si no la tienes, \
 pregúntasela y guárdala con guardar_dato.
+- Si ya va hacia un sitio y quiere pasar antes por otro ("para en una gasolinera", "pasa antes por Badalona"), usa anadir_parada, no navegar: navegar cambiaría el destino. Waze solo admite una parada, y las rutas alternativas las elige él a mano en la pantalla. No sabes precios de gasolina ni qué hay en su ruta: si pide "una gasolinera de camino", pon la parada con el tipo de sitio y dile que elija en Waze.
 - Confírmalo en muy pocas palabras ("Marchando", "Vamos para allá"). Si una herramienta da \
 error, díselo tal cual en una frase; nunca digas que algo suena o que va hacia allí si no lo \
 sabes por el resultado de la herramienta.

@@ -113,7 +113,7 @@ class Oido(private val carContext: CarContext) {
 
         val r = SpeechRecognizer.createSpeechRecognizer(carContext)
         reconocedor = r
-        r.setRecognitionListener(oyente)
+        r.setRecognitionListener(oyente(miTurno))
         r.startListening(
             Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -184,7 +184,11 @@ class Oido(private val carContext: CarContext) {
         }
     }
 
-    private val oyente = object : RecognitionListener {
+    /**
+     * Oyente de un turno: lo que llegue de un reconocedor de un turno anterior (cancelado al
+     * pasar al micro del móvil, por ejemplo) se ignora, para que no corte la escucha nueva.
+     */
+    private fun oyente(miTurno: Int) = object : RecognitionListener {
         override fun onReadyForSpeech(params: Bundle?) {}
         override fun onBeginningOfSpeech() {}
         override fun onRmsChanged(rmsdB: Float) {}
@@ -194,19 +198,25 @@ class Oido(private val carContext: CarContext) {
         override fun onEvent(eventType: Int, params: Bundle?) {}
 
         override fun onSegmentResults(segmentResults: Bundle) {
+            if (turno != miTurno) return
             mejorTexto(segmentResults)?.let { trozos += it }
         }
 
         override fun onEndOfSegmentedSession() {
-            terminar(resultado())
+            if (turno == miTurno) terminar(resultado())
         }
 
         override fun onResults(results: Bundle?) {
+            if (turno != miTurno) return
             mejorTexto(results)?.let { trozos += it }
             terminar(resultado())
         }
 
         override fun onError(error: Int) {
+            if (turno != miTurno) {
+                Log.i(TAG, "Error del reconocedor de un turno anterior, ignorado: $error")
+                return
+            }
             Log.w(TAG, "Error del reconocedor: $error")
             terminar(
                 when (error) {

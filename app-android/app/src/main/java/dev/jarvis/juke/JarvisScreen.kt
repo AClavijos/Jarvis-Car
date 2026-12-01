@@ -2,7 +2,10 @@ package dev.jarvis.juke
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Handler
@@ -86,7 +89,28 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
         lifecycle.addObserver(this)
     }
 
+    /**
+     * PRUEBA (solo versión de depuración): manda a la navegación la URI que llegue por adb.
+     * `adb shell am broadcast -a dev.jarvis.juke.PRUEBA_NAVEGAR --es uri "geo:0,0?q=..."`
+     */
+    private val pruebaNavegar = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val uri = intent.getStringExtra("uri") ?: return
+            Log.i(TAG, "PRUEBA navegar con $uri")
+            try {
+                carContext.startCarApp(Intent(CarContext.ACTION_NAVIGATE, uri.toUri()))
+            } catch (e: Exception) {
+                Log.w(TAG, "PRUEBA: no se pudo", e)
+            }
+        }
+    }
+
     override fun onCreate(owner: LifecycleOwner) {
+        if (BuildConfig.DEBUG) {
+            ContextCompat.registerReceiver(
+                carContext, pruebaNavegar, IntentFilter(PRUEBA_NAVEGAR), ContextCompat.RECEIVER_EXPORTED,
+            )
+        }
         Buzon.empezar()
         Buzon.alLlegar = alLlegar
         TarjetaJarvis.alPulsar = alPulsarTarjeta
@@ -136,11 +160,12 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
         if (estado == Estado.ESCUCHANDO && oido.conMicroDelCoche) {
             Log.i(TAG, "A segundo plano escuchando: se pasa al micro del móvil")
             oido.cancelar()
-            escucharYa()
+            escucharYa(reintentar = true)
         }
     }
 
     override fun onDestroy(owner: LifecycleOwner) {
+        if (BuildConfig.DEBUG) carContext.unregisterReceiver(pruebaNavegar)
         if (Buzon.alLlegar === alLlegar) Buzon.alLlegar = null
         if (TarjetaJarvis.alPulsar === alPulsarTarjeta) TarjetaJarvis.alPulsar = null
         TarjetaJarvis.quitar(carContext)
@@ -305,11 +330,23 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
     }
 
     @SuppressLint("MissingPermission") // comprobado en escuchar()
-    private fun escucharYa() {
+    /**
+     * Escucha ahora. Con [reintentar], si el reconocedor falla nada más empezar se prueba otra vez
+     * (pasa a veces al cambiar del micro del coche al del móvil, al irte a Waze).
+     */
+    private fun escucharYa(reintentar: Boolean = false) {
         cambiar(Estado.ESCUCHANDO)
         val conCoche = enPantalla()
+        val miConsulta = consulta
         oido.escuchar(microDelCoche = conCoche, sinVozMs = SIN_VOZ_MS) { resultado ->
             Log.i(TAG, "Escuchado (micro del ${if (conCoche) "coche" else "móvil"}): $resultado")
+            if (resultado is Escucha.Fallo && reintentar) {
+                Log.i(TAG, "Falla al cambiar de micro: se vuelve a intentar")
+                principal.postDelayed({
+                    if (miConsulta == consulta && estado == Estado.ESCUCHANDO && !oido.escuchando) escucharYa()
+                }, REINTENTO_MS)
+                return@escuchar
+            }
             val esperandoSi = porConfirmar != null
             when (resultado) {
                 is Escucha.Texto -> when {
@@ -352,21 +389,27 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
     private fun atender(respuesta: Respuesta) {
         val envio = respuesta.acciones.filterIsInstance<Accion.Responder>().firstOrNull()
         val destino = respuesta.acciones.filterIsInstance<Accion.Navegar>().firstOrNull()?.destino
+        val parada = respuesta.acciones.filterIsInstance<Accion.Parada>().firstOrNull()?.lugar
 
         // Para contestar un mensaje basta con la pregunta de confirmación.
-        if (envio != null && destino == null) {
+        if (envio != null && destino == null && parada == null) {
             pedirConfirmacion(envio)
             return
         }
         // Las coordenadas del destino se buscan mientras Jarvis habla.
         val punto = destino?.let { d -> lifecycleScope.async { Lugares.buscar(carContext, d) } }
         decir(respuesta.texto) {
-            if (destino == null) {
+            if (destino == null && parada == null) {
                 seguir()
                 return@decir
             }
             lifecycleScope.launch {
-                val problema = navegar(destino, punto?.await())
+                var problema = destino?.let { navegar(it, punto?.await()) }
+                if (problema == null && parada != null) {
+                    // Destino y parada a la vez: primero que Waze arranque la ruta.
+                    if (destino != null) delay(ESPERA_PARADA_MS)
+                    problema = anadirParada(parada)
+                }
                 when {
                     problema != null -> decir(problema)
                     envio != null -> pedirConfirmacion(envio)
@@ -388,13 +431,27 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
             "geo:0,0?q=" + Uri.encode(destino)
         }
         Log.i(TAG, "Navegar a '$destino' con $uri")
-        return try {
-            carContext.startCarApp(Intent(CarContext.ACTION_NAVIGATE, uri.toUri()))
-            null
-        } catch (e: Exception) {
-            Log.w(TAG, "No se pudo abrir la navegación", e)
-            "No he podido abrir la navegación."
-        }
+        return abrirNavegacion(uri)
+    }
+
+    /**
+     * Añade una parada a la ruta en marcha. Va por nombre, no por coordenadas: con coordenadas
+     * Waze cambia el destino sin preguntar; con un nombre pregunta "viaje nuevo o parada" y hay
+     * que tocar "Añadir parada". Google Maps, con `intent=add_a_stop`, la añade sin preguntar.
+     */
+    private fun anadirParada(lugar: String): String? {
+        val uri = "geo:0,0?q=" + Uri.encode(lugar) + "&intent=add_a_stop"
+        Log.i(TAG, "Parada en '$lugar' con $uri")
+        return abrirNavegacion(uri)
+    }
+
+    /** Manda la orden a la app de navegación. Devuelve null si ha ido bien, o lo que hay que decir. */
+    private fun abrirNavegacion(uri: String): String? = try {
+        carContext.startCarApp(Intent(CarContext.ACTION_NAVIGATE, uri.toUri()))
+        null
+    } catch (e: Exception) {
+        Log.w(TAG, "No se pudo abrir la navegación", e)
+        "No he podido abrir la navegación."
     }
 
     // ---------- Mensajes ----------
@@ -464,6 +521,13 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
     private companion object {
         const val TAG = "JarvisPantalla"
         const val MAX_ANUNCIO = 400
+        const val PRUEBA_NAVEGAR = "dev.jarvis.juke.PRUEBA_NAVEGAR"
+
+        /** Espera antes de volver a escuchar si el reconocedor falla al cambiar de micro. */
+        const val REINTENTO_MS = 400L
+
+        /** Tras abrir un destino nuevo, espera antes de mandar la parada (si no, Waze la pierde). */
+        const val ESPERA_PARADA_MS = 4_000L
 
         /** En una conversación, si no dices nada en este tiempo, Jarvis se calla y suelta el lateral. */
         const val SIN_VOZ_MS = 15_000L
