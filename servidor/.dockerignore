@@ -1,0 +1,11 @@
+.env
+.env.*
+.venv/
+datos/
+**/__pycache__/
+*.db*
+chat.py
+Dockerfile
+docker-compose.yml
+actualizar.sh
+spotify_login.py

@@ -21,6 +21,13 @@ class JarvisCarAppService : CarAppService() {
         }
 
     override fun onCreateSession(): Session = object : Session() {
-        override fun onCreateScreen(intent: Intent): Screen = JarvisScreen(carContext)
+        private var pantalla: JarvisScreen? = null
+
+        override fun onCreateScreen(intent: Intent): Screen = JarvisScreen(carContext).also { pantalla = it }
+
+        // Jarvis ya estaba abierto y lo vuelven a abrir (por ejemplo, "abre Jarvis" a Gemini).
+        override fun onNewIntent(intent: Intent) {
+            pantalla?.alAbrir()
+        }
     }
 }

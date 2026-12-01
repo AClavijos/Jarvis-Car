@@ -24,6 +24,14 @@ class Config:
     max_resumenes_en_contexto: int
     max_turnos_por_sesion: int
     zona_horaria: ZoneInfo
+    # (client_id, client_secret, refresh_token), o None si Spotify no está vinculado.
+    spotify: tuple[str, str, str] | None = None
+
+
+def _spotify() -> tuple[str, str, str] | None:
+    claves = ("SPOTIFY_CLIENT_ID", "SPOTIFY_CLIENT_SECRET", "SPOTIFY_REFRESH_TOKEN")
+    valores = tuple(os.environ.get(c, "").strip() for c in claves)
+    return valores if all(valores) else None
 
 
 def cargar_config() -> Config:
@@ -54,4 +62,5 @@ def cargar_config() -> Config:
         max_resumenes_en_contexto=int(memoria["max_resumenes_en_contexto"]),
         max_turnos_por_sesion=int(memoria["max_turnos_por_sesion"]),
         zona_horaria=ZoneInfo(general["zona_horaria"]),
+        spotify=_spotify(),
     )

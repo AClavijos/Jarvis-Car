@@ -9,6 +9,7 @@ Jarvis es una app propia para Android Auto en el Pixel 9a que funciona en parale
 - **Cerebro:** Claude Haiku 5.5 por API, intercambiable por otro modelo.
 - **Centro de mando:** el NAS de casa.
 - **Coste previsto:** céntimos al mes.
+- **Coche:** Nissan Juke, probablemente de 2021, es decir, segunda generación (F16). En España casi todos llevan el motor 1.0 DIG-T de gasolina, con cambio manual o automático de doble embrague (DCT), no CVT. Confirmar año y motor con el permiso de circulación o con el bastidor que lee Car Scanner.
 
 ## Arquitectura
 
@@ -32,8 +33,8 @@ Tres fases: primero que hable y recuerde, luego música y navegación, y por úl
 | Fase | Qué incluye | Qué hace falta |
 | --- | --- | --- |
 | 1 | Charla con personalidad; memoria y recordatorios | Clave de API de Claude, NAS con Docker, Tailscale |
-| 2 | Spotify (canciones, playlists y artistas concretos; pausa y siguiente) y Waze ("llévame a…") | Spotify Premium (ya lo tienes), app registrada en el portal de desarrolladores de Spotify, comprobar que la orden de navegación abre Waze y no Maps |
-| 3 | OBD-II: leer y explicar la luz de motor, temperatura, revoluciones, tensión de batería | Lector Vgate iCar Pro BLE 4.0 (unos 30 €) |
+| 2 | Spotify (canciones, playlists y artistas concretos; pausa y siguiente), Waze ("llévame a…"), y mensajes: leer notificaciones (WhatsApp, Discord…) y responder por texto con confirmación | Spotify Premium (ya lo tienes) y app en developer.spotify.com (hecho), permiso de acceso a notificaciones en el móvil |
+| 3 | OBD-II: leer y explicar la luz de motor, temperatura, revoluciones, tensión de batería | Lector Vgate iCar Pro BLE 4.0 (unos 30 €); más adelante, uno propio con ESP32 (ver «Lector OBD») |
 | Extra | Frenada automática y otros módulos propios de Nissan | Códigos propios de Nissan; probar antes con Car Scanner qué módulos lee el Juke |
 
 ## Fase 1: qué hay que programar
@@ -149,11 +150,12 @@ La memoria (`servidor/datos/jarvis.db`) tampoco está en GitHub: en un PC nuevo,
 
 ## Próximos pasos
 
-1. Elegir la voz de Google Cloud y montarla (ver «Voz de Jarvis»).
-2. Probar la pantalla nueva en el DHU.
-3. Probarla en el Juke.
-4. Docker para el servidor y llevarlo al NAS (falta saber qué NAS es).
-5. Fase 2: Spotify y Waze.
+1. Probar el modo conversación con la tarjeta del lateral en el DHU y en el Juke (ver «Jarvis sin tapar Waze»).
+2. Probar en el DHU lo que falta de la fase 2: Spotify por la API, que Waze arranque la ruta solo y contestar un WhatsApp.
+3. Replicar lo demás de Gemini (ver «Jarvis como único asistente»).
+4. Elegir la voz de Google Cloud y montarla (ver «Voz de Jarvis»).
+5. Probarlo todo en el Juke.
+6. Llevar el servidor al NAS: los ficheros de Docker ya están; falta la información del NAS (ver «Servidor en el NAS»).
 
 ## Diseño (decidido)
 
@@ -172,6 +174,107 @@ Las voces del motor de Google del móvil no convencen. Plan: **Google Cloud Text
 - **Protecciones:** presupuesto con aviso en Google Cloud y tope de caracteres al mes en el servidor (al llegar, vuelve a la voz del móvil).
 - **Pendiente:** elegir la voz (nombre exacto, tipo `es-ES-Chirp3-HD-…`, y velocidad) en el cuadro de prueba de [cloud.google.com/text-to-speech](https://cloud.google.com/text-to-speech); crear el proyecto de Google Cloud con la API Cloud Text-to-Speech activada y una clave de API, que irá en `servidor/.env`.
 - Descartadas por ahora: ElevenLabs (la más natural, pero de pago, unos 5 $ al mes) y Azure (también gratis a este uso). No se clona la voz de ninguna persona real.
+
+## Mensajes (fase 2, decidido)
+
+- **Leer notificaciones:** la app de Jarvis pide en el móvil el permiso "Acceso a notificaciones" y lee lo que llega de las apps que elijas (WhatsApp, Discord, Telegram…), solo con el móvil conectado al coche. De los audios recibidos solo puede decir quién y cuánto dura, no el contenido.
+- **Responder por texto, con confirmación:** usando el botón "Responder" de la notificación. Antes de enviar, Jarvis repite el mensaje y espera un sí ("¿Le mando a Laura: 'llego en diez minutos'?"). Se guarda el botón Responder de los chats recientes para poder contestar aunque ya no esté la notificación. Discord: comprobar que sus notificaciones traen ese botón.
+- **No se hace:** escribir por WhatsApp a quien no te ha escrito (no hay API para cuentas personales), SMS (descartado) ni enviar audios (sin forma de hacerlo sin tocar la pantalla).
+- **Privacidad:** el texto de los mensajes pasa por el servidor y por Claude (y por Google si se usa su voz). Opción de que ciertos chats los lea el móvil con su propia voz, sin enviarlos fuera.
+- **Lectura duplicada:** desactivar en los ajustes de Android Auto que lea él los mensajes, para no oírlos dos veces.
+
+## Fase 2: cómo está hecha
+
+Programada (app 0.2). Probada el 1 de diciembre de 2026 en el DHU: la navegación abre Waze; Spotify desde el móvil no funcionó y se pasó a la API (pendiente de volver a probar).
+
+- **Cómo funciona:** Claude tiene cuatro herramientas nuevas (`poner_musica`, `controlar_musica`, `navegar`, `responder_mensaje`). La música la hace el servidor; la navegación y los mensajes los devuelve como `acciones` junto a la respuesta, y la app los hace después de decir la respuesta.
+- **Spotify (por la API oficial):** Spotify ignora las órdenes de "buscar y reproducir" de otras apps del móvil (probadas la sesión multimedia y el intent `MEDIA_PLAY_FROM_SEARCH`: ninguna hace nada). Por eso lo hace el servidor (`servidor/jarvis/spotify.py`): busca (en el mercado `ES`; `from_token` da error de permisos) y reproduce en el móvil, que es el dispositivo "Smartphone" de Spotify Connect. Busca también entre tus playlists. Necesita Premium y Spotify abierto en el móvil. App "Jarvis" creada en developer.spotify.com con la Redirect URI `http://127.0.0.1:8888/callback`; claves en `servidor/.env` (`SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` y `SPOTIFY_REFRESH_TOKEN`, que saca `spotify_login.py`). Vinculado el 1 de diciembre de 2026. En el NAS hay que copiar esas tres líneas al `.env`.
+- **Navegación:** la orden estándar de Android Auto para navegar (`ACTION_NAVIGATE`). Abre Waze (comprobado). Con `geo:0,0?q=destino` Waze solo enseña la lista de resultados, así que la app busca antes las coordenadas con el geocodificador de Android (`Lugares.kt`, gratis y sin clave, limitado a España) y manda `geo:lat,lng`. Pendiente de comprobar que así arranque la ruta sola. Waze no admite paradas intermedias por orden de otra app.
+- **Mensajes:** `OyenteNotificaciones` lee las de WhatsApp, WhatsApp Business, Telegram, Discord y Signal (lista en `Buzon.APPS`). Solo en memoria, nada se guarda. Lo que llegó antes de abrir Jarvis no se lee. Tras leer un mensaje de una persona (no de un grupo) Jarvis escucha por si quieres contestar. Los mensajes van al servidor solo con tu siguiente pregunta, y no entran en los resúmenes.
+- **Confirmación:** antes de enviar, Jarvis dice "¿Le mando a Laura: …?" y escucha. Sí, vale, mándalo… envía; no, cancela, déjalo… no envía; otra cosa ("no, dile mejor que…") se trata como una petición nueva. Si no oye nada, no envía. En pantalla salen también los botones Enviar y No enviar.
+- **Permiso necesario (una vez):** en el Pixel, Ajustes → Notificaciones → Acceso a notificaciones → Jarvis. Si falta, Jarvis lo avisa al saludar. Por USB también vale: `adb shell cmd notification allow_listener dev.jarvis.juke/dev.jarvis.juke.OyenteNotificaciones`.
+- **Probar:** que Spotify suene con artista, canción y playlist propia; que Waze arranque la ruta solo; que las notificaciones de Discord traigan el botón Responder; desactivar la lectura de mensajes de Android Auto para no oírlos dos veces.
+- **Jarvis tiene que estar abierto** (aunque sea en segundo plano) para leer los mensajes: si no lo abres en el viaje, no los lee.
+
+## Jarvis sin tapar Waze (decidido, pruebas hechas el 1 de diciembre de 2026)
+
+Idea: que Jarvis no ocupe toda la pantalla. Durante la conversación ocupa la tarjeta de música del lateral en lugar de Spotify; al acabar, Spotify vuelve.
+
+**Pruebas en el DHU:**
+
+| Prueba | Resultado |
+| --- | --- |
+| A. Seguir escuchando con el micro del coche al cambiar a otra app | No: Android Auto cierra el micro del coche en el mismo instante en que Jarvis pasa a segundo plano |
+| B. Abrir el micro del coche con Jarvis ya en segundo plano | No: lo cierra al abrirlo, sin pasar audio |
+| C. Micro del móvil en segundo plano (servicio en primer plano de tipo micrófono, con aviso) | Sí: grabó 5 s de audio real. A WhatsApp Android sí se lo bloquea; a Jarvis no, seguramente porque Android Auto lo mantiene conectado |
+| D. Jarvis como app de música en la tarjeta del lateral | Sí: la tarjeta pasa a Jarvis (título, imagen y botones propios), le llegan las pulsaciones (micro, anillo, pausa) y al soltar el foco de audio Spotify vuelve a sonar por donde iba y recupera la tarjeta |
+
+| E. Gemini: "déjame hablar con Jarvis", "pon Jarvis", "reproduce Jarvis", "abre Jarvis" | No: Gemini dice que Jarvis no está instalada (no tenía icono en el móvil); "reproduce Jarvis" pone una playlist de Spotify que se llama así; "déjame hablar con…" lo entiende como llamar a un contacto. Se añadió la pantalla de Jarvis en el móvil (`AjustesActivity`) por si con icono Gemini la encuentra: pendiente de volver a probar |
+
+**Cómo está hecho (app 0.2, programado el 1 de diciembre de 2026, pendiente de probar):**
+- **Modo conversación:** después de cada respuesta Jarvis vuelve a escuchar, hasta "gracias gordito" (u otra despedida: gracias, ya está, nada más, deja de escuchar, adiós…, con relleno como "vale", "tío", "Jarvis") o 15 segundos de silencio. La despedida la detecta la app (`Despedida.kt`), sin ir al servidor, y Jarvis contesta algo corto ("A mandar."). Empieza al abrir Jarvis, al pulsar Hablar o tras leerte un mensaje de una persona.
+- **Con la pantalla de Jarvis delante:** micro del coche. **En segundo plano:** micro del móvil (`ServicioEscucha`, aviso "Jarvis te escucha" en el móvil mientras escucha). Si cambias a Waze mientras te escucha, pasa al micro del móvil sin cortar la conversación.
+- **Tarjeta del lateral (`TarjetaJarvis.kt`):** icono de estado (escuchando, pensando, hablando) y lo que dices tú ("Tú: …"); las respuestas de Jarvis solo se oyen. Botones: pausa y anillo = Parar (termina la conversación), micro = Hablar. Spotify se pausa durante la conversación y vuelve después. El botón de pausa/play del volante también va a Jarvis mientras dura la conversación.
+- **Pendiente:** pasar de `androidx.media` (obsoleta) a Media3 cuando todo funcione.
+- **Cómo se empieza sin tocar la pantalla (funciona, 1 de diciembre de 2026):** botón de voz del volante y "abre Jarvis" a Gemini. Gemini la reconoce desde que Jarvis tiene icono en el móvil. Al abrirse, Jarvis espera 0,7 s (para que Gemini suelte el micro) y saluda y escucha; si ya estaba abierto por detrás, dice "Dime" y escucha (también al tocar su icono o volver desde Waze). Falta probar "pon algo en Jarvis" (`MEDIA_PLAY_FROM_SEARCH`). Para más adelante: "Hey Jarvis" con el micro del móvil.
+- **Arreglado:** la petición de sonido de la tarjeta y la de la voz de Jarvis compartían identificador en Android; al acabar de hablar se soltaban las dos, Spotify volvía y cortaba el micro. Ahora cada una tiene su oyente.
+- **Pantalla en el móvil (`AjustesActivity`):** icono "Jarvis" en el móvil con el estado del acceso a notificaciones, del permiso de micro y del servidor, con botones para arreglarlos.
+
+## Jarvis como único asistente (decidido)
+
+No usar dos asistentes: Jarvis replica lo que hace Gemini y después se personaliza y amplía.
+
+| Gemini hace | Jarvis | Estado |
+| --- | --- | --- |
+| Charlar | Sí | Hecho |
+| Spotify | Por la API de Spotify | Hecho, falta probar |
+| Waze | Coordenadas y `ACTION_NAVIGATE` | Hecho, falta probar que arranque solo |
+| Leer y contestar mensajes recibidos | Notificaciones y botón Responder | Hecho, falta probar |
+| Buscar en internet (tiempo, tráfico, noticias) | Herramienta de búsqueda web de Claude | Por hacer, fácil |
+| Llamar | Contactos del móvil y llamada por Android Auto | Por hacer, fácil |
+| Calendario | Calendario del móvil | Por hacer |
+| Recordatorios que avisan solos | Aviso en el móvil y en voz si vas en el coche | Por hacer |
+| Paradas en la ruta | Waze no lo permite por orden de otra app | No se puede |
+| WhatsApp a quien no te ha escrito | Solo con el servicio de accesibilidad (frágil) | Por decidir |
+| SMS | — | Descartado (decidirlo de nuevo si hace falta) |
+
+## Servidor en el NAS (plan)
+
+Objetivo: no volver a tocar el NAS. Haces push a `main` y en unos minutos Jarvis va con la versión nueva, sin el PC encendido.
+
+- **Ya se sabe:** 38 TB libres, encendido 24 h y con Docker.
+- **Falta:** marca y modelo, sistema y versión, procesador (Intel/AMD o ARM), RAM, un usuario administrador con SSH, permiso para Tailscale y para la actualización automática, y si las carpetas tienen copia de seguridad.
+- **Ficheros hechos:** `servidor/Dockerfile`, `servidor/docker-compose.yml`, `servidor/actualizar.sh` (descarga la imagen nueva y reinicia; se programa cada 5 minutos en el NAS) y `.github/workflows/servidor.yml` (construye la imagen para Intel y ARM en cada push que toque `servidor/` y la sube a `ghcr.io/aclavijos/jarvis-servidor`). Sin probar aún: Docker Desktop en este PC necesita `wsl --install --no-distribution` como administrador y reiniciar (la virtualización SVM de la BIOS ya está activada).
+- **Watchtower descartado:** el proyecto original está abandonado; el script programado hace lo mismo.
+- **En el NAS, una sola vez:** Tailscale (paquete oficial en Synology y QNAP; contenedor en los demás) y copiar `servidor/.env` a mano.
+- **Ficheros:** `Dockerfile` y `docker-compose.yml`. La base de datos (`datos/jarvis.db`) y `config.toml` van en carpetas del NAS, fuera del contenedor, para no perder la memoria y poder cambiar el modelo sin reconstruir. El contenedor se reinicia solo.
+- **Actualización automática:** GitHub Actions construye la imagen en cada push y `actualizar.sh`, programado en el NAS, la descarga y reinicia el contenedor. Como el repositorio es privado, el NAS necesita un token de GitHub de solo lectura (`read:packages`) para descargar la imagen.
+- **App:** cambiar `jarvis.servidor` al nombre del NAS en Tailscale e instalarla una última vez.
+
+## Lector OBD (fase 3, decidido)
+
+Primero el **Vgate iCar Pro BLE 4.0**, para hacer la parte de Jarvis. Más adelante, un **lector propio con ESP32** que imite al Vgate (órdenes de ELM327), para que la app no cambie al sustituirlo.
+
+**Pedido el 1 de diciembre de 2026** (Amazon, variante PRO4.0, 36,69 €; llega el 2 de diciembre). Primer paso al recibirlo: probarlo en el Juke con Car Scanner para ver qué datos y módulos lee.
+
+Por qué hacerlo propio después: funciona sin el móvil (guarda datos de cada viaje y avisa él solo), va más rápido, puede ser de solo lectura por diseño (no borra códigos ni escribe en las centralitas) y se le pueden añadir sensores.
+
+**Piezas para el propio** (búsquedas en Amazon; en AliExpress más barato), unos 30–40 €:
+
+| Pieza | Buscar |
+| --- | --- |
+| Placa | `ESP32-C3 SuperMini` (pequeña, cabe en la carcasa OBD; trae Bluetooth y CAN) |
+| Transceptor CAN | `SN65HVD230 módulo CAN` (no MCP2515 ni TJA1050) |
+| Alimentación | `MP1584EN reductor DC-DC` (ajustar a 5 V con el multímetro antes de conectar) |
+| Conector de pruebas | `cable OBD2 macho 16 pines cables sueltos` |
+| Conector final | `conector OBD2 macho carcasa DIY` |
+| Protección | `1N5819` (polaridad), `kit diodos TVS P6KE` (picos), `fusible rearmable PTC 500mA` |
+| Para montar | protoboard, cables dupont, placa perforada, multímetro, soldador |
+| Opcional | `cable extensión OBD2 plano` para esconderlo; `LilyGO T-CAN485` para prototipar más rápido |
+
+- **Pines OBD:** 4 y 5 masa, 6 CAN-H, 14 CAN-L, 16 +12 V (siempre con corriente, también con el coche apagado: el ESP32 tiene que dormirse con el motor parado).
+- **Tamaño:** el prototipo va suelto en el asiento solo mientras se prueba; el final, soldado dentro de la carcasa del conector, ocupa lo mismo que el Vgate.
+- **Primer paso:** solo escuchar el bus, sin enviar nada, para confirmar que va a 500 kbps.
 
 ## Preparación antes de programar
 
@@ -213,3 +316,4 @@ Nada de esto bloquea empezar la fase 1, salvo confirmar que el NAS ejecuta Docke
 - [x] Decidir la voz: Google Cloud Chirp 3 HD (falta elegir cuál)
 - [x] Icono y pantalla: propuesta A y pantalla B
 - [ ] Antes de la fase 3: comprobar con Car Scanner qué datos y módulos lee el Juke
+- [x] Lector OBD: Vgate primero (pedido, variante BLE 4.0), uno propio con ESP32 después

@@ -2,7 +2,12 @@ package dev.jarvis.juke
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
 import androidx.annotation.DrawableRes
 import androidx.car.app.CarContext
 import androidx.car.app.Screen
@@ -13,30 +18,47 @@ import androidx.car.app.model.MessageTemplate
 import androidx.car.app.model.Template
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.IconCompat
+import androidx.core.net.toUri
 import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 /**
- * La única pantalla de Jarvis en el coche (diseño "B"): un icono grande que cambia con el estado,
- * el texto de lo que está pasando y dos botones, Hablar (o Listo mientras escucha) y Parar.
- * Al abrirse saluda y se pone a escuchar.
+ * La pantalla de Jarvis en el coche (diseño "B") y el modo conversación.
  *
- * Siempre es la misma plantilla (MessageTemplate) con la misma cabecera, para que Android Auto
- * trate cada cambio como un refresco de la pantalla y no como una pantalla nueva.
+ * Conversación: después de cada respuesta Jarvis vuelve a escucharte, hasta que te despides
+ * ("gracias gordito", "ya está"…), pasan 15 segundos sin que digas nada o pulsas Parar.
+ * Mientras dura, Jarvis ocupa la tarjeta de música del lateral ([TarjetaJarvis]) y Spotify se
+ * pausa; al acabar, Spotify vuelve. Así se puede hablar con Waze delante.
+ *
+ * Micrófono: con esta pantalla delante, el del coche; en segundo plano, el del móvil (Android
+ * Auto no da el del coche a una app que no está en pantalla).
+ *
+ * Además ejecuta lo que pide el servidor (navegación, contestar mensajes), lee en voz alta los
+ * mensajes que llegan y pide confirmación antes de enviar una respuesta.
  */
 class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycleObserver {
 
-    private enum class Estado(@param:DrawableRes val icono: Int) {
-        CONECTANDO(R.drawable.ic_estado_piensa),
-        HABLANDO(R.drawable.ic_estado_habla),
-        ESCUCHANDO(R.drawable.ic_estado_escucha),
-        PENSANDO(R.drawable.ic_estado_piensa),
-        ESPERANDO(R.drawable.ic_estado_espera),
+    private enum class Estado(@param:DrawableRes val icono: Int, val nombre: String) {
+        CONECTANDO(R.drawable.ic_estado_piensa, "Conectando…"),
+        HABLANDO(R.drawable.ic_estado_habla, "Jarvis"),
+        ESCUCHANDO(R.drawable.ic_estado_escucha, "Te escucho…"),
+        PENSANDO(R.drawable.ic_estado_piensa, "Pensando…"),
+        ESPERANDO(R.drawable.ic_estado_espera, "Jarvis"),
     }
 
+    /** Un mensaje preparado que espera tu sí antes de enviarse. */
+    private data class Envio(val conv: Conversacion, val texto: String)
+
     private var estado = Estado.CONECTANDO
+
+    /** Si estamos en una conversación (Jarvis vuelve a escuchar tras cada respuesta). */
+    private var enConversacion = false
 
     /** Lo último que ha dicho Jarvis. */
     private var ultimaRespuesta = ""
@@ -47,59 +69,105 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
     /** Sube cada vez que se pregunta o se pulsa Parar: una respuesta de una consulta anterior se descarta. */
     private var consulta = 0
 
+    /** Respuesta a un mensaje esperando confirmación. */
+    private var porConfirmar: Envio? = null
+
+    /** Mensajes recibidos pendientes de leer; el booleano dice si después hay que escucharte. */
+    private val avisos = ArrayDeque<Pair<String, Boolean>>()
+
+    private val principal = Handler(Looper.getMainLooper())
     private val cliente = ClienteJarvis(BuildConfig.SERVIDOR_URL)
     private val voz = Voz(carContext)
     private val oido = Oido(carContext)
+    private val alLlegar: (Conversacion, List<MensajeRecibido>) -> Unit = ::alLlegarMensajes
+    private val alPulsarTarjeta: (TarjetaJarvis.Boton) -> Unit = ::alPulsarTarjeta
 
     init {
         lifecycle.addObserver(this)
     }
 
     override fun onCreate(owner: LifecycleOwner) {
+        Buzon.empezar()
+        Buzon.alLlegar = alLlegar
+        TarjetaJarvis.alPulsar = alPulsarTarjeta
         lifecycleScope.launch {
+            delay(MARGEN_AL_ABRIR_MS)
             try {
-                decir(cliente.abrirSesion(), escucharDespues = true)
+                var saludo = cliente.abrirSesion()
+                if (!Buzon.tieneAcceso(carContext)) {
+                    saludo += " Por cierto, para leerte los mensajes necesito el " +
+                        "acceso a las notificaciones del móvil."
+                }
+                enConversacion = true
+                decir(saludo) // y después te escucha: empieza la conversación
             } catch (e: ErrorServidor) {
-                decir(e.message.orEmpty(), escucharDespues = false)
+                decir(e.message.orEmpty())
             }
         }
     }
 
+    /** Al volver a la pantalla de Jarvis (tocando su icono, o desde Waze), te escucha. */
+    override fun onStart(owner: LifecycleOwner) {
+        Log.i(TAG, "Pantalla de Jarvis delante (estado $estado, conversación $enConversacion)")
+        alAbrir()
+    }
+
     /**
-     * Al irte a otra app (Waze, música…) Jarvis queda en segundo plano: termina de decir lo que
-     * estaba diciendo, pero deja de escuchar para no tener el micro abierto sin que lo veas.
+     * Jarvis se abre o vuelve a primer plano: si no está ya en una conversación, dice "Dime" y te
+     * escucha. Con un pequeño margen para que el asistente de Google suelte el micro si ha sido
+     * él quien lo ha abierto.
+     */
+    fun alAbrir() {
+        if (enConversacion || estado != Estado.ESPERANDO) return
+        val miConsulta = consulta
+        principal.postDelayed({
+            if (!enConversacion && estado == Estado.ESPERANDO && miConsulta == consulta) {
+                enConversacion = true
+                decir("Dime.") // y después te escucha
+            }
+        }, MARGEN_AL_ABRIR_MS)
+    }
+
+    /**
+     * Al irte a otra app, Android Auto cierra el micro del coche. Si estaba escuchando, sigue
+     * escuchando con el del móvil.
      */
     override fun onStop(owner: LifecycleOwner) {
-        if (estado == Estado.ESCUCHANDO) {
+        if (estado == Estado.ESCUCHANDO && oido.conMicroDelCoche) {
+            Log.i(TAG, "A segundo plano escuchando: se pasa al micro del móvil")
             oido.cancelar()
-            cambiar(Estado.ESPERANDO)
+            escucharYa()
         }
     }
 
     override fun onDestroy(owner: LifecycleOwner) {
+        if (Buzon.alLlegar === alLlegar) Buzon.alLlegar = null
+        if (TarjetaJarvis.alPulsar === alPulsarTarjeta) TarjetaJarvis.alPulsar = null
+        TarjetaJarvis.quitar(carContext)
         oido.cancelar()
         voz.liberar()
     }
 
     override fun onGetTemplate(): Template {
-        val mensaje = when (estado) {
-            Estado.CONECTANDO -> "Conectando…"
-            Estado.ESCUCHANDO -> "Te escucho…"
-            Estado.PENSANDO -> "Pensando…\nTú: $ultimaPregunta"
-            Estado.HABLANDO, Estado.ESPERANDO -> ultimaRespuesta.ifBlank { "Pulsa Hablar cuando quieras." }
+        val envio = porConfirmar
+        val mensaje = when {
+            envio != null && estado == Estado.ESCUCHANDO -> "¿Lo envío?\nA ${envio.conv.chat}: «${envio.texto}»"
+            estado == Estado.CONECTANDO -> "Conectando…"
+            estado == Estado.ESCUCHANDO -> "Te escucho…"
+            estado == Estado.PENSANDO -> "Pensando…\nTú: $ultimaPregunta"
+            else -> ultimaRespuesta.ifBlank { "Pulsa Hablar cuando quieras." }
         }
 
-        val principal = Action.Builder()
-            .setTitle(if (estado == Estado.ESCUCHANDO) "Listo" else "Hablar")
-            .setIcon(icono(R.drawable.ic_mic))
-            .setFlags(Action.FLAG_PRIMARY)
-            .setOnClickListener { alPulsarHablar() }
-            .build()
-
-        val parar = Action.Builder()
-            .setTitle("Parar")
-            .setOnClickListener { alPulsarParar() }
-            .build()
+        val (principal, secundaria) = if (envio != null) {
+            boton("Enviar", primario = true) { alResolverEnvio(enviar = true) } to
+                boton("No enviar") { alResolverEnvio(enviar = false) }
+        } else {
+            boton(
+                if (estado == Estado.ESCUCHANDO) "Listo" else "Hablar",
+                primario = true,
+                dibujo = R.drawable.ic_mic,
+            ) { alPulsarHablar() } to boton("Parar") { alPulsarParar() }
+        }
 
         val cabecera = Header.Builder()
             .setTitle("Jarvis")
@@ -110,12 +178,29 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
             .setHeader(cabecera)
             .setIcon(icono(estado.icono))
             .addAction(principal)
-            .addAction(parar)
+            .addAction(secundaria)
             .build()
     }
 
+    private fun boton(
+        titulo: String,
+        primario: Boolean = false,
+        @DrawableRes dibujo: Int? = null,
+        alPulsar: () -> Unit,
+    ): Action =
+        Action.Builder()
+            .setTitle(titulo)
+            .apply {
+                dibujo?.let { setIcon(icono(it)) }
+                if (primario) setFlags(Action.FLAG_PRIMARY)
+            }
+            .setOnClickListener { alPulsar() }
+            .build()
+
     private fun icono(@DrawableRes id: Int): CarIcon =
         CarIcon.Builder(IconCompat.createWithResource(carContext, id)).build()
+
+    // ---------- Botones (pantalla y tarjeta del lateral) ----------
 
     private fun alPulsarHablar() {
         if (estado == Estado.ESCUCHANDO) {
@@ -125,30 +210,84 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
         }
     }
 
-    /** Corta lo que esté haciendo (hablar, escuchar o esperar respuesta) y se queda esperando. */
+    /** Corta lo que esté haciendo y termina la conversación. */
     private fun alPulsarParar() {
         consulta++
         voz.callar()
         oido.cancelar()
-        cambiar(Estado.ESPERANDO)
+        porConfirmar = null
+        avisos.clear()
+        terminarConversacion()
     }
+
+    private fun alPulsarTarjeta(boton: TarjetaJarvis.Boton) {
+        when (boton) {
+            TarjetaJarvis.Boton.HABLAR -> alPulsarHablar()
+            TarjetaJarvis.Boton.PARAR -> alPulsarParar()
+            TarjetaJarvis.Boton.EMPEZAR -> if (!enConversacion) escuchar()
+        }
+    }
+
+    private fun alResolverEnvio(enviar: Boolean) {
+        consulta++
+        voz.callar()
+        oido.cancelar()
+        if (enviar) enviarRespuesta() else cancelarEnvio("Vale, no lo mando.")
+    }
+
+    // ---------- Estados y conversación ----------
 
     private fun cambiar(nuevo: Estado) {
         estado = nuevo
         invalidate()
+        if (enConversacion) actualizarTarjeta()
     }
 
-    private fun decir(texto: String, escucharDespues: Boolean) {
+    /** La tarjeta del lateral: el estado y, como mucho, lo que has dicho tú. */
+    private fun actualizarTarjeta() {
+        val titulo = if (porConfirmar != null && estado == Estado.ESCUCHANDO) "¿Lo envío?" else estado.nombre
+        val subtitulo = if (ultimaPregunta.isNotBlank() && estado != Estado.ESCUCHANDO) "Tú: $ultimaPregunta" else "Jarvis"
+        TarjetaJarvis.mostrar(carContext, titulo, subtitulo, estado.icono)
+    }
+
+    private fun terminarConversacion() {
+        enConversacion = false
+        ultimaPregunta = ""
+        TarjetaJarvis.quitar(carContext)
+        cambiar(Estado.ESPERANDO)
+    }
+
+    /** Dice el texto y, al acabar, hace [despues] (por defecto, seguir con la conversación). */
+    private fun decir(texto: String, despues: () -> Unit = ::seguir) {
         ultimaRespuesta = texto
         cambiar(Estado.HABLANDO)
-        voz.hablar(texto) {
-            if (escucharDespues) escuchar() else cambiar(Estado.ESPERANDO)
-        }
+        voz.hablar(texto, despues)
     }
+
+    /**
+     * Tras decir algo: primero los mensajes que hayan llegado mientras tanto; después, si estamos
+     * en una conversación, te vuelve a escuchar; si no, espera.
+     */
+    private fun seguir() {
+        val siguiente = avisos.removeFirstOrNull()
+        if (siguiente != null) {
+            val (aviso, escucharDespues) = siguiente
+            // Tras leer un mensaje de una persona te escucha por si quieres contestar.
+            if (escucharDespues) enConversacion = true
+            decir(aviso)
+            return
+        }
+        if (enConversacion) escuchar() else cambiar(Estado.ESPERANDO)
+    }
+
+    private fun enPantalla() = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+
+    // ---------- Escuchar y preguntar ----------
 
     private fun escuchar() {
         consulta++
         voz.callar()
+        enConversacion = true
         if (tienePermisoMicro()) {
             escucharYa()
             return
@@ -158,7 +297,9 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
             if (Manifest.permission.RECORD_AUDIO in concedidos) {
                 escucharYa()
             } else {
-                decir("Necesito permiso para usar el micrófono.", escucharDespues = false)
+                porConfirmar = null
+                enConversacion = false
+                decir("Necesito permiso para usar el micrófono.")
             }
         }
     }
@@ -166,11 +307,27 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
     @SuppressLint("MissingPermission") // comprobado en escuchar()
     private fun escucharYa() {
         cambiar(Estado.ESCUCHANDO)
-        oido.escuchar { resultado ->
+        val conCoche = enPantalla()
+        oido.escuchar(microDelCoche = conCoche, sinVozMs = SIN_VOZ_MS) { resultado ->
+            Log.i(TAG, "Escuchado (micro del ${if (conCoche) "coche" else "móvil"}): $resultado")
+            val esperandoSi = porConfirmar != null
             when (resultado) {
-                is Escucha.Texto -> preguntar(resultado.texto)
-                Escucha.Nada -> cambiar(Estado.ESPERANDO)
-                is Escucha.Fallo -> decir(resultado.motivo, escucharDespues = false)
+                is Escucha.Texto -> when {
+                    esperandoSi -> alContestarConfirmacion(resultado.texto)
+                    Despedida.es(resultado.texto) -> {
+                        enConversacion = false
+                        decir(Despedida.respuesta()) { terminarConversacion() }
+                    }
+                    else -> preguntar(resultado.texto)
+                }
+                // Silencio: si esperaba un sí, no envía; si no, se acaba la conversación.
+                Escucha.Nada ->
+                    if (esperandoSi) cancelarEnvio("No te he oído, así que no lo mando.") else terminarConversacion()
+                is Escucha.Fallo -> {
+                    porConfirmar = null
+                    enConversacion = false
+                    decir(resultado.motivo) { terminarConversacion() }
+                }
             }
         }
     }
@@ -179,18 +336,139 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
         ultimaPregunta = texto
         cambiar(Estado.PENSANDO)
         val miConsulta = ++consulta
+        val recibidos = Buzon.pendientes()
         lifecycleScope.launch {
             val respuesta = try {
-                cliente.enviar(texto)
+                cliente.enviar(texto, recibidos).also { Buzon.enviados(recibidos) }
             } catch (e: ErrorServidor) {
-                e.message.orEmpty()
+                Respuesta(e.message.orEmpty(), emptyList())
             }
             // Si mientras tanto has pulsado Parar o Hablar, esta respuesta ya no interesa.
-            if (miConsulta == consulta) decir(respuesta, escucharDespues = false)
+            if (miConsulta == consulta) atender(respuesta)
         }
+    }
+
+    /** Dice la respuesta y después hace lo que haya pedido el servidor. */
+    private fun atender(respuesta: Respuesta) {
+        val envio = respuesta.acciones.filterIsInstance<Accion.Responder>().firstOrNull()
+        val destino = respuesta.acciones.filterIsInstance<Accion.Navegar>().firstOrNull()?.destino
+
+        // Para contestar un mensaje basta con la pregunta de confirmación.
+        if (envio != null && destino == null) {
+            pedirConfirmacion(envio)
+            return
+        }
+        // Las coordenadas del destino se buscan mientras Jarvis habla.
+        val punto = destino?.let { d -> lifecycleScope.async { Lugares.buscar(carContext, d) } }
+        decir(respuesta.texto) {
+            if (destino == null) {
+                seguir()
+                return@decir
+            }
+            lifecycleScope.launch {
+                val problema = navegar(destino, punto?.await())
+                when {
+                    problema != null -> decir(problema)
+                    envio != null -> pedirConfirmacion(envio)
+                    else -> seguir()
+                }
+            }
+        }
+    }
+
+    /**
+     * Abre la app de navegación del coche (Waze). Con coordenadas arranca la ruta directamente;
+     * sin ellas, Waze enseña los resultados de buscar el destino.
+     * Devuelve null si ha ido bien, o lo que hay que decir si no.
+     */
+    private fun navegar(destino: String, punto: Punto?): String? {
+        val uri = if (punto != null) {
+            String.format(Locale.US, "geo:%.6f,%.6f", punto.latitud, punto.longitud)
+        } else {
+            "geo:0,0?q=" + Uri.encode(destino)
+        }
+        Log.i(TAG, "Navegar a '$destino' con $uri")
+        return try {
+            carContext.startCarApp(Intent(CarContext.ACTION_NAVIGATE, uri.toUri()))
+            null
+        } catch (e: Exception) {
+            Log.w(TAG, "No se pudo abrir la navegación", e)
+            "No he podido abrir la navegación."
+        }
+    }
+
+    // ---------- Mensajes ----------
+
+    private fun alLlegarMensajes(conv: Conversacion, nuevos: List<MensajeRecibido>) {
+        avisos.addLast(anuncio(conv, nuevos) to !conv.grupo)
+        if (estado == Estado.ESPERANDO) seguir()
+    }
+
+    private fun anuncio(conv: Conversacion, nuevos: List<MensajeRecibido>): String {
+        val texto = if (conv.grupo) {
+            "En ${conv.chat}, por ${conv.app}. " + nuevos.joinToString(" ") { "${it.de}: ${limpiar(it.texto)}." }
+        } else if (nuevos.size == 1) {
+            "Mensaje de ${conv.chat} por ${conv.app}: ${limpiar(nuevos[0].texto)}"
+        } else {
+            "${conv.chat} te ha mandado ${nuevos.size} mensajes por ${conv.app}: " +
+                nuevos.joinToString(" ") { limpiar(it.texto) + "." }
+        }
+        return if (texto.length <= MAX_ANUNCIO) texto else texto.take(MAX_ANUNCIO).substringBeforeLast(' ') + "… y sigue."
+    }
+
+    /** Quita emojis y símbolos, que la voz lee mal ("🎤 Mensaje de voz" → "Mensaje de voz"). */
+    private fun limpiar(texto: String): String =
+        texto.filter { c ->
+            !Character.isSurrogate(c) && Character.getType(c) != Character.OTHER_SYMBOL.toInt()
+        }.replace(Regex("\\s+"), " ").trim()
+
+    private fun pedirConfirmacion(envio: Accion.Responder) {
+        val conv = Buzon.conversacion(envio.conversacion)
+        if (conv?.responder == null) {
+            decir("A esa conversación no puedo contestar desde aquí.")
+            return
+        }
+        porConfirmar = Envio(conv, envio.texto)
+        enConversacion = true
+        decir("¿Le mando a ${conv.chat}: ${envio.texto}?") // y te escucha para el sí o el no
+    }
+
+    private fun alContestarConfirmacion(texto: String) {
+        when (Confirmacion.de(texto)) {
+            Confirmacion.SI -> enviarRespuesta()
+            Confirmacion.NO -> cancelarEnvio("Vale, no lo mando.")
+            // "No, dile mejor que…": se lo pasa a Jarvis como una petición nueva.
+            Confirmacion.OTRA -> {
+                porConfirmar = null
+                preguntar(texto)
+            }
+        }
+    }
+
+    private fun enviarRespuesta() {
+        val envio = porConfirmar ?: return
+        porConfirmar = null
+        val ok = Buzon.responder(carContext, envio.conv, envio.texto)
+        decir(if (ok) "Enviado." else "No he podido enviarlo. Puede que ya hayas leído ese chat en el móvil.")
+    }
+
+    private fun cancelarEnvio(frase: String) {
+        porConfirmar = null
+        decir(frase)
     }
 
     private fun tienePermisoMicro() =
         ContextCompat.checkSelfPermission(carContext, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
+
+    private companion object {
+        const val TAG = "JarvisPantalla"
+        const val MAX_ANUNCIO = 400
+
+        /** En una conversación, si no dices nada en este tiempo, Jarvis se calla y suelta el lateral. */
+        const val SIN_VOZ_MS = 15_000L
+
+        /** Espera al abrir Jarvis antes de escuchar, por si el asistente de Google aún tiene el micro. */
+        const val MARGEN_AL_ABRIR_MS = 700L
+    }
 }

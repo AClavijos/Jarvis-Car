@@ -57,7 +57,10 @@ def main() -> None:
             print(f"[error {r['error']}]\n")
             continue
         sesion_id = r["sesion_id"]
-        print(f"Jarvis: {r['respuesta']}\n")
+        print(f"Jarvis: {r['respuesta']}")
+        for accion in r.get("acciones", []):
+            print(f"  [para el móvil: {json.dumps(accion, ensure_ascii=False)}]")
+        print()
 
 
 if __name__ == "__main__":

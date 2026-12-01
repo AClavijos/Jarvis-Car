@@ -5,14 +5,17 @@ import threading
 
 import anthropic
 
-from . import herramientas, personalidad
+from . import acciones, herramientas, personalidad
 from .config import Config
 from .memoria import Memoria
+from .spotify import Spotify
 
 log = logging.getLogger("jarvis")
 
 # Máximo de idas y vueltas con herramientas en un mismo turno, para no quedarse en bucle.
 MAX_VUELTAS = 8
+
+HERRAMIENTAS = herramientas.HERRAMIENTAS + acciones.HERRAMIENTAS
 
 RESPUESTA_LIO = "Uf, me he liado con eso. ¿Me lo repites de otra forma?"
 RESPUESTA_RECHAZO = "Con eso no te puedo ayudar."
@@ -30,6 +33,9 @@ class Jarvis:
         self.memoria = Memoria(config.base_de_datos, config.zona_horaria)
         self.cliente = anthropic.Anthropic(api_key=config.api_key)
         self._cerrojo_resumen = threading.Lock()
+        self.spotify = Spotify(*config.spotify) if config.spotify else None
+        if self.spotify is None:
+            log.info("Spotify sin vincular: la música no funcionará (ver spotify_login.py)")
 
     # ---------- Sesiones ----------
 
@@ -77,23 +83,32 @@ class Jarvis:
 
     # ---------- Conversación ----------
 
-    def responder(self, sesion_id: int | None, texto: str) -> tuple[int, str]:
-        """Procesa lo que ha dicho el usuario. Devuelve el id de sesión (puede ser otro) y la respuesta."""
+    def responder(
+        self, sesion_id: int | None, texto: str, recibidos: str | None = None
+    ) -> tuple[int, str, list[dict]]:
+        """Procesa lo que ha dicho el usuario.
+
+        `recibidos` son los mensajes que han llegado al móvil desde la última vez, ya en texto.
+        Devuelve el id de sesión (puede ser otro), la respuesta y las acciones para el móvil.
+        """
         sesion_id = self._sesion_utilizable(sesion_id) or self.memoria.crear_sesion()
         sistema = self._sistema(sesion_id)
         historial = self.memoria.mensajes(sesion_id)
 
         marca = personalidad.marca_de_tiempo(self.memoria.ahora())
-        nuevos: list[dict] = [
-            {"role": "user", "content": [{"type": "text", "text": f"{marca} {texto}"}]}
-        ]
+        contenido_usuario = []
+        if recibidos:
+            contenido_usuario.append({"type": "text", "text": recibidos})
+        contenido_usuario.append({"type": "text", "text": f"{marca} {texto}"})
+        nuevos: list[dict] = [{"role": "user", "content": contenido_usuario}]
+        para_el_movil: list[dict] = []
 
         for _ in range(MAX_VUELTAS):
             respuesta = self.cliente.messages.create(
                 model=self.config.modelo,
                 max_tokens=self.config.max_tokens,
                 system=sistema,
-                tools=herramientas.HERRAMIENTAS,
+                tools=HERRAMIENTAS,
                 messages=historial + nuevos,
                 output_config={"effort": self.config.esfuerzo},
                 # Caché automática del historial: cada turno reutiliza lo ya enviado.
@@ -119,32 +134,45 @@ class Jarvis:
 
             if respuesta.stop_reason == "tool_use":
                 nuevos.append({"role": "assistant", "content": contenido})
-                nuevos.append({"role": "user", "content": self._ejecutar_herramientas(respuesta)})
+                nuevos.append(
+                    {"role": "user", "content": self._ejecutar_herramientas(respuesta, para_el_movil)}
+                )
                 continue
 
             if respuesta.stop_reason == "end_turn":
                 nuevos.append({"role": "assistant", "content": contenido})
                 self.memoria.guardar_turno(sesion_id, nuevos)
-                return sesion_id, texto_respuesta or "Hecho."
+                return sesion_id, texto_respuesta or "Hecho.", para_el_movil
 
-            # refusal, max_tokens u otro: no se guarda el turno para no dejar el historial a medias.
+            # refusal, max_tokens u otro: no se guarda el turno ni se hace nada en el móvil.
             log.warning("Turno no guardado, stop_reason=%s", respuesta.stop_reason)
             if respuesta.stop_reason == "refusal":
-                return sesion_id, RESPUESTA_RECHAZO
-            return sesion_id, texto_respuesta or RESPUESTA_LIO
+                return sesion_id, RESPUESTA_RECHAZO, []
+            return sesion_id, texto_respuesta or RESPUESTA_LIO, []
 
         log.warning("Demasiadas vueltas con herramientas; turno no guardado")
-        return sesion_id, RESPUESTA_LIO
+        return sesion_id, RESPUESTA_LIO, []
 
-    def _ejecutar_herramientas(self, respuesta) -> list[dict]:
-        """Ejecuta todas las herramientas pedidas y devuelve los resultados en un solo mensaje."""
+    def _ejecutar_herramientas(self, respuesta, para_el_movil: list[dict]) -> list[dict]:
+        """Ejecuta todas las herramientas pedidas y devuelve los resultados en un solo mensaje.
+
+        Las del móvil no se ejecutan aquí: se añaden a `para_el_movil`.
+        """
         resultados = []
         for bloque in respuesta.content:
             if bloque.type != "tool_use":
                 continue
             resultado = {"type": "tool_result", "tool_use_id": bloque.id}
             try:
-                resultado["content"] = herramientas.ejecutar(self.memoria, bloque.name, bloque.input)
+                if bloque.name in acciones.NOMBRES_MOVIL:
+                    accion, resultado["content"] = acciones.preparar(bloque.name, bloque.input)
+                    para_el_movil.append(accion)
+                elif bloque.name in acciones.NOMBRES_MUSICA:
+                    resultado["content"] = acciones.musica(self.spotify, bloque.name, bloque.input)
+                else:
+                    resultado["content"] = herramientas.ejecutar(
+                        self.memoria, bloque.name, bloque.input
+                    )
                 log.info("herramienta %s %s -> ok", bloque.name, bloque.input)
             except herramientas.ErrorHerramienta as e:
                 resultado["content"] = str(e)
@@ -170,6 +198,10 @@ class Jarvis:
         for mensaje in self.memoria.mensajes(sesion_id):
             quien = "Usuario" if mensaje["role"] == "user" else "Jarvis"
             for bloque in mensaje["content"]:
+                if bloque.get("type") == "text" and bloque.get("text", "").startswith(
+                    personalidad.ETIQUETA_RECIBIDOS
+                ):
+                    continue  # los mensajes de otras personas no van al resumen
                 if bloque.get("type") == "text" and bloque.get("text", "").strip():
                     lineas.append(f"{quien}: {bloque['text']}")
                 elif bloque.get("type") == "tool_use" and bloque.get("name") in GUARDADOS:

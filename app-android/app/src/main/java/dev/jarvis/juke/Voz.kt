@@ -23,8 +23,11 @@ class Voz(context: Context) {
         .build()
 
     // MAY_DUCK: si suena música, baja el volumen mientras habla Jarvis en vez de pararla.
+    // Con oyente propio: sin él, Android la confunde con la petición de la tarjeta del lateral
+    // (mismo identificador) y al soltar esta se soltaba también aquella.
     private val foco = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
         .setAudioAttributes(atributos)
+        .setOnAudioFocusChangeListener { }
         .build()
 
     private var lista = false

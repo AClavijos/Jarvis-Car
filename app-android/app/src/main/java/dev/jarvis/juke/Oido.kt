@@ -1,11 +1,15 @@
 package dev.jarvis.juke
 
 import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -29,12 +33,15 @@ sealed interface Escucha {
 }
 
 /**
- * Escucha por el micrófono del coche (CarAudioRecord) y pasa la voz a texto con el
- * reconocimiento de Android.
+ * Escucha una frase y la pasa a texto con el reconocimiento de Android.
  *
- * El audio del coche se le pasa al reconocedor por una tubería (EXTRA_AUDIO_SOURCE, Android 13+).
- * En ese modo el reconocedor no decide cuándo has terminado de hablar: la frase acaba cuando se
- * cierra la tubería. Por eso aquí se detecta el silencio ([DetectorDeSilencio]) y se cierra.
+ * - Con la pantalla de Jarvis delante usa el micrófono del coche (CarAudioRecord).
+ * - En segundo plano (con Waze o Spotify delante), Android Auto no da el micrófono del coche, así
+ *   que usa el del móvil, con un servicio en primer plano ([ServicioEscucha]) que lo permite.
+ *
+ * El audio se le pasa al reconocedor por una tubería (EXTRA_AUDIO_SOURCE, Android 13+). En ese
+ * modo el reconocedor no decide cuándo has terminado de hablar: la frase acaba cuando se cierra la
+ * tubería. Por eso aquí se detecta el silencio ([DetectorDeSilencio]) y se cierra.
  */
 class Oido(private val carContext: CarContext) {
 
@@ -57,6 +64,7 @@ class Oido(private val carContext: CarContext) {
     private var lectura: ParcelFileDescriptor? = null
     private var alTerminar: ((Escucha) -> Unit)? = null
     private val trozos = mutableListOf<String>()
+    @Volatile
     private var turno = 0
 
     @Volatile
@@ -64,22 +72,36 @@ class Oido(private val carContext: CarContext) {
 
     val escuchando: Boolean get() = alTerminar != null
 
-    /** Empieza a escuchar. [alTerminar] se llama una sola vez, en el hilo principal. */
+    /** Si la escucha en curso usa el micrófono del coche (si no, el del móvil). */
+    var conMicroDelCoche = false
+        private set
+
+    /**
+     * Empieza a escuchar. [alTerminar] se llama una sola vez, en el hilo principal.
+     * [microDelCoche]: true con la pantalla de Jarvis delante. [sinVozMs]: si no hablas en ese
+     * tiempo, deja de escuchar.
+     */
     @RequiresPermission(Manifest.permission.RECORD_AUDIO)
-    fun escuchar(alTerminar: (Escucha) -> Unit) {
+    fun escuchar(microDelCoche: Boolean, sinVozMs: Long, alTerminar: (Escucha) -> Unit) {
         if (escuchando) return
         if (!SpeechRecognizer.isRecognitionAvailable(carContext)) {
             alTerminar(Escucha.Fallo("El reconocimiento de voz no está disponible en el móvil."))
             return
         }
 
-        val micro = try {
-            CarAudioRecord.create(carContext)
-        } catch (e: Exception) {
-            Log.e(TAG, "No se pudo abrir el micrófono del coche", e)
-            alTerminar(Escucha.Fallo("No puedo abrir el micrófono del coche."))
-            return
+        val fuente: FuenteAudio = if (microDelCoche) {
+            try {
+                MicroDelCoche(CarAudioRecord.create(carContext))
+            } catch (e: Exception) {
+                Log.e(TAG, "No se pudo abrir el micrófono del coche", e)
+                alTerminar(Escucha.Fallo("No puedo abrir el micrófono del coche."))
+                return
+            }
+        } else {
+            ServicioEscucha.arrancar(carContext)
+            MicroDelMovil(carContext)
         }
+        conMicroDelCoche = microDelCoche
 
         this.alTerminar = alTerminar
         trozos.clear()
@@ -99,17 +121,14 @@ class Oido(private val carContext: CarContext) {
                 putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, extremoLectura)
                 putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
                 putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
-                putExtra(
-                    RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE,
-                    CarAudioRecord.AUDIO_CONTENT_SAMPLING_RATE,
-                )
+                putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, FRECUENCIA)
                 // Sesión por segmentos: termina cuando se cierra el audio que le pasamos.
                 putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
             },
         )
 
         grabando = true
-        thread(name = "jarvis-micro") { grabar(micro, extremoEscritura, miTurno) }
+        thread(name = "jarvis-micro") { grabar(fuente, extremoEscritura, miTurno, sinVozMs) }
     }
 
     /** Deja de escuchar ya; lo dicho hasta ahora se reconoce igualmente. */
@@ -117,7 +136,7 @@ class Oido(private val carContext: CarContext) {
         grabando = false
     }
 
-    /** Cancela sin devolver resultado (al cerrar la app). */
+    /** Cancela sin devolver resultado. */
     fun cancelar() {
         grabando = false
         alTerminar = null
@@ -125,23 +144,40 @@ class Oido(private val carContext: CarContext) {
         limpiar()
     }
 
-    private fun grabar(micro: CarAudioRecord, escritura: ParcelFileDescriptor, miTurno: Int) {
+    private fun grabar(fuente: FuenteAudio, escritura: ParcelFileDescriptor, miTurno: Int, sinVozMs: Long) {
         val salida = ParcelFileDescriptor.AutoCloseOutputStream(escritura)
         val buffer = ByteArray(CarAudioRecord.AUDIO_CONTENT_BUFFER_SIZE)
-        val detector = DetectorDeSilencio()
+        val detector = DetectorDeSilencio(sinVozMs)
+        var total = 0L
+        var motivo = "parado"
         try {
-            micro.startRecording()
-            while (grabando) {
-                val leidos = micro.read(buffer, 0, buffer.size)
-                if (leidos < 0) break // se ha cerrado el micro desde la pantalla del coche
+            fuente.empezar()
+            Log.i(TAG, "Micro abierto (${fuente.nombre})")
+            // Se para al cancelar o al empezar otra escucha (cambia el turno).
+            while (grabando && turno == miTurno) {
+                val leidos = fuente.leer(buffer)
+                if (leidos < 0) {
+                    motivo = "se ha cerrado el micro ($leidos)"
+                    break
+                }
+                total += leidos
                 salida.write(buffer, 0, leidos)
-                if (detector.haTerminado(buffer, leidos)) break
+                if (detector.haTerminado(buffer, leidos)) {
+                    motivo = "silencio o tope"
+                    break
+                }
             }
         } catch (e: Exception) {
+            motivo = "error: ${e.javaClass.simpleName}: ${e.message}"
             Log.w(TAG, "Error grabando", e)
         } finally {
+            Log.i(
+                TAG,
+                "Micro cerrado (${fuente.nombre}, $motivo): ${total * 1000 / 2 / FRECUENCIA} ms, " +
+                    "volumen máximo ${detector.volumenMaximo.toInt()}, voz ${detector.huboVoz}",
+            )
             grabando = false
-            runCatching { micro.stopRecording() }
+            runCatching { fuente.parar() }
             runCatching { salida.close() } // al cerrar, el reconocedor da el resultado
             // Por si el reconocedor no contesta tras cerrar el audio.
             principal.postDelayed({ if (turno == miTurno) terminar(resultado()) }, ESPERA_RESULTADO_MS)
@@ -214,6 +250,57 @@ class Oido(private val carContext: CarContext) {
     private companion object {
         const val TAG = "JarvisOido"
         const val ESPERA_RESULTADO_MS = 8_000L
+
+        /** Las dos fuentes dan PCM de 16 bits, mono, a 16 kHz. */
+        const val FRECUENCIA = CarAudioRecord.AUDIO_CONTENT_SAMPLING_RATE
+    }
+}
+
+/** De dónde sale el audio: el micro del coche o el del móvil. Todo en el hilo de grabación. */
+private interface FuenteAudio {
+    val nombre: String
+    fun empezar()
+    fun leer(buffer: ByteArray): Int
+    fun parar()
+}
+
+private class MicroDelCoche(private val micro: CarAudioRecord) : FuenteAudio {
+    override val nombre = "coche"
+    override fun empezar() = micro.startRecording()
+    override fun leer(buffer: ByteArray) = micro.read(buffer, 0, buffer.size)
+    override fun parar() = micro.stopRecording()
+}
+
+/** Micro del móvil. Se crea en el hilo de grabación cuando [ServicioEscucha] ya está en marcha. */
+private class MicroDelMovil(private val context: Context) : FuenteAudio {
+    override val nombre = "móvil"
+    private var micro: AudioRecord? = null
+
+    @SuppressLint("MissingPermission") // el permiso se comprueba antes de escuchar
+    override fun empezar() {
+        // Android solo deja usar el micro en segundo plano con el servicio ya en primer plano.
+        ServicioEscucha.esperarListo(2_000)
+        val minimo = AudioRecord.getMinBufferSize(
+            CarAudioRecord.AUDIO_CONTENT_SAMPLING_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
+        )
+        val m = AudioRecord(
+            MediaRecorder.AudioSource.VOICE_RECOGNITION, CarAudioRecord.AUDIO_CONTENT_SAMPLING_RATE,
+            AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
+            max(minimo, CarAudioRecord.AUDIO_CONTENT_BUFFER_SIZE) * 2,
+        )
+        micro = m
+        m.startRecording()
+    }
+
+    override fun leer(buffer: ByteArray) = micro?.read(buffer, 0, buffer.size) ?: -1
+
+    override fun parar() {
+        micro?.let {
+            runCatching { it.stop() }
+            it.release()
+        }
+        micro = null
+        ServicioEscucha.parar(context)
     }
 }
 
@@ -221,11 +308,16 @@ class Oido(private val carContext: CarContext) {
  * Decide cuándo has terminado de hablar mirando el volumen del audio (PCM 16 bits, 16 kHz).
  * Estima el ruido de fondo antes de que hables y considera voz lo que lo supera con claridad.
  */
-private class DetectorDeSilencio {
+private class DetectorDeSilencio(private val sinVozMs: Long) {
     private var muestras = 0L
     private var hayVoz = false
     private var ultimaVozMs = 0L
     private var ruido = 300.0
+
+    // Para el registro: si todo llega a 0, no está llegando audio.
+    var volumenMaximo = 0.0
+        private set
+    val huboVoz get() = hayVoz
 
     /** Devuelve true cuando hay que dejar de escuchar. */
     fun haTerminado(buffer: ByteArray, bytes: Int): Boolean {
@@ -237,6 +329,7 @@ private class DetectorDeSilencio {
             suma += s * s
         }
         val volumen = sqrt(suma / n)
+        volumenMaximo = max(volumenMaximo, volumen)
 
         muestras += n
         val ahoraMs = muestras * 1000 / CarAudioRecord.AUDIO_CONTENT_SAMPLING_RATE
@@ -249,7 +342,7 @@ private class DetectorDeSilencio {
         }
 
         return ahoraMs > MAXIMO_MS ||
-            (!hayVoz && ahoraMs > SIN_VOZ_MS) ||
+            (!hayVoz && ahoraMs > sinVozMs) ||
             (hayVoz && ahoraMs - ultimaVozMs > SILENCIO_FINAL_MS)
     }
 
@@ -257,7 +350,6 @@ private class DetectorDeSilencio {
         const val UMBRAL_MINIMO = 600.0
         const val FACTOR_VOZ = 3.0
         const val SILENCIO_FINAL_MS = 1_300L // silencio tras hablar que da la frase por terminada
-        const val SIN_VOZ_MS = 7_000L // si no dices nada en este tiempo, deja de escuchar
         const val MAXIMO_MS = 20_000L // tope de una frase
     }
 }

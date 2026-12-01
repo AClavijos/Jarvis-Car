@@ -3,6 +3,9 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Para escuchar con el micro del móvil cuando Jarvis está en segundo plano (ServicioEscucha). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 
     <!-- Para poder encontrar el reconocimiento de voz y la voz del sistema (Android 11+). -->
     <queries>
@@ -22,6 +25,23 @@
         android:label="@string/app_name"
         android:usesCleartextTraffic="true">
 
+        <!-- Pantalla en el móvil: permisos y estado. También le da a Jarvis un icono en el móvil,
+             para que el asistente de Google sepa que la app existe. -->
+        <activity
+            android:name=".AjustesActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- "Pon … en Jarvis" por voz: empieza una conversación. -->
+            <intent-filter>
+                <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <meta-data
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />
@@ -37,6 +57,33 @@
             <intent-filter>
                 <action android:name="androidx.car.app.CarAppService" />
                 <category android:name="androidx.car.app.category.IOT" />
+            </intent-filter>
+        </service>
+
+        <!-- Jarvis también como app de música: ocupa la tarjeta del lateral durante la conversación. -->
+        <service
+            android:name=".JarvisMedia"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+
+        <!-- Da permiso para usar el micro del móvil con Jarvis en segundo plano. -->
+        <service
+            android:name=".ServicioEscucha"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
+        <!-- Lee los mensajes de WhatsApp, Telegram, Discord…
+             Se activa a mano: Ajustes → Notificaciones → Acceso a notificaciones → Jarvis. -->
+        <service
+            android:name=".OyenteNotificaciones"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
     </application>

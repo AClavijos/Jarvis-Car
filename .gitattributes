@@ -2,3 +2,4 @@
 /app-android/gradlew text eol=lf
 *.bat text eol=crlf
 *.jar binary
+/servidor/actualizar.sh text eol=lf

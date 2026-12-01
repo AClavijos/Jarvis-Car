@@ -13,8 +13,8 @@ android {
         // 33 = Android 13: a partir de ahí el reconocimiento de voz acepta el audio del coche.
         minSdk = 33
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 2
+        versionName = "0.2"
         buildConfigField("String", "SERVIDOR_URL", "\"$servidor\"")
     }
 
@@ -28,5 +28,6 @@ dependencies {
     implementation(libs.androidx.car.app.projected)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.media)
     implementation(libs.kotlinx.coroutines.android)
 }

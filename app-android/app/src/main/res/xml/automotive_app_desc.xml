@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <automotiveApp>
     <uses name="template" />
+    <!-- Jarvis también como app de música: ocupa la tarjeta del lateral durante la conversación. -->
+    <uses name="media" />
 </automotiveApp>

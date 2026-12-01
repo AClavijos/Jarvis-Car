@@ -4,6 +4,7 @@ carApp = "1.7.0"
 coreKtx = "1.19.1"
 lifecycle = "2.11.1"
 coroutines = "1.11.0"
+media = "1.8.0"
 
 [libraries]
 androidx-car-app = { group = "androidx.car.app", name = "app", version.ref = "carApp" }
@@ -11,6 +12,8 @@ androidx-car-app = { group = "androidx.car.app", name = "app", version.ref = "ca
 androidx-car-app-projected = { group = "androidx.car.app", name = "app-projected", version.ref = "carApp" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycle" }
+# Sesión multimedia: para que Jarvis pueda ocupar la tarjeta de música del lateral de Android Auto.
+androidx-media = { group = "androidx.media", name = "media", version.ref = "media" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 
 [plugins]

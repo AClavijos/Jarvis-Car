@@ -13,6 +13,7 @@ import anthropic
 from fastapi import BackgroundTasks, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
+from . import personalidad
 from .cerebro import Jarvis
 from .config import cargar_config
 
@@ -38,9 +39,29 @@ class RespuestaSesion(BaseModel):
     respuesta: str
 
 
+class MensajeRecibido(BaseModel):
+    """Un mensaje que ha llegado al móvil (WhatsApp, Telegram, Discord…)."""
+
+    conversacion: str = Field(max_length=20)
+    app: str = Field(max_length=40)
+    chat: str = Field(max_length=200)
+    grupo: bool = False
+    de: str = Field(max_length=200)
+    texto: str = Field(max_length=2000)
+    hora: str = Field(max_length=10)
+    se_puede_responder: bool = True
+
+
 class PeticionMensaje(BaseModel):
     texto: str = Field(min_length=1, max_length=4000)
     sesion_id: int | None = None
+    # Mensajes que han llegado al móvil desde la petición anterior.
+    recibidos: list[MensajeRecibido] = Field(default_factory=list, max_length=30)
+
+
+class RespuestaMensaje(RespuestaSesion):
+    # Lo que tiene que hacer el móvil después de decir la respuesta (música, navegación…).
+    acciones: list[dict] = Field(default_factory=list)
 
 
 @app.get("/salud")
@@ -57,11 +78,14 @@ def abrir_sesion(tareas: BackgroundTasks):
     return RespuestaSesion(sesion_id=sesion_id, respuesta=saludo)
 
 
-@app.post("/mensaje", response_model=RespuestaSesion)
+@app.post("/mensaje", response_model=RespuestaMensaje)
 def mensaje(peticion: PeticionMensaje, tareas: BackgroundTasks):
     jarvis = estado["jarvis"]
+    recibidos = personalidad.texto_recibidos([m.model_dump() for m in peticion.recibidos])
     try:
-        sesion_id, respuesta = jarvis.responder(peticion.sesion_id, peticion.texto.strip())
+        sesion_id, respuesta, acciones = jarvis.responder(
+            peticion.sesion_id, peticion.texto.strip(), recibidos
+        )
     except anthropic.AuthenticationError:
         log.error("Clave de API no válida (revisa JARVIS_API_KEY)")
         raise HTTPException(500, "Tengo un problema con la clave de la API.") from None
@@ -82,4 +106,4 @@ def mensaje(peticion: PeticionMensaje, tareas: BackgroundTasks):
 
     # Si la conversación anterior se cerró por larga, se resume en segundo plano.
     tareas.add_task(jarvis.resumir_pendientes, excepto=sesion_id)
-    return RespuestaSesion(sesion_id=sesion_id, respuesta=respuesta)
+    return RespuestaMensaje(sesion_id=sesion_id, respuesta=respuesta, acciones=acciones)
