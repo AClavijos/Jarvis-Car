@@ -5,6 +5,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.util.Base64
 import java.net.HttpURLConnection
 import java.net.URL
 import java.time.Instant
@@ -14,8 +15,11 @@ import java.time.format.DateTimeFormatter
 /** Error con un mensaje que se puede decir en voz alta tal cual. */
 class ErrorServidor(mensaje: String) : Exception(mensaje)
 
-/** Lo que contesta Jarvis: el texto que se dice y lo que hay que hacer después. */
-data class Respuesta(val texto: String, val acciones: List<Accion>)
+/**
+ * Lo que contesta Jarvis: el texto que se dice, lo que hay que hacer después y, si el servidor
+ * tiene la voz de Google, el audio en MP3 (si no, el móvil lo dice con su voz).
+ */
+data class Respuesta(val texto: String, val acciones: List<Accion>, val audio: ByteArray? = null)
 
 /** Algo que el servidor pide hacer en el móvil (la música la hace el propio servidor). */
 sealed interface Accion {
@@ -41,20 +45,74 @@ class ClienteJarvis(private val urlBase: String) {
 
     private var sesionId: Int? = null
 
-    /** Abre una conversación nueva y devuelve el saludo. */
-    suspend fun abrirSesion(): String {
-        val r = post("/sesion", JSONObject())
-        sesionId = r.getInt("sesion_id")
-        return r.getString("respuesta")
+    /**
+     * Empieza una conversación nueva y devuelve el saludo (con el tiempo y de quién hay mensajes
+     * si es el primero del viaje). El servidor crea la conversación con el primer mensaje.
+     */
+    suspend fun abrirSesion(posicion: Punto?, mensajesDe: List<String>): Respuesta {
+        val cuerpo = JSONObject().put("con_voz", true)
+        posicion?.let { cuerpo.put("posicion", it.json()) }
+        if (mensajesDe.isNotEmpty()) cuerpo.put("mensajes_de", JSONArray(mensajesDe.take(20).map { it.take(100) }))
+        val r = post("/sesion", cuerpo)
+        sesionId = null
+        return Respuesta(r.getString("respuesta"), emptyList(), audio(r))
+    }
+
+    /** Un texto con la voz de Google (MP3), o null si el servidor no la tiene. */
+    suspend fun voz(texto: String): ByteArray? =
+        if (sinVoz) {
+            null
+        } else if (texto.length <= CORTA) {
+            cacheVoz[texto] ?: vozDelServidor(texto)?.also { if (cacheVoz.size < 100) cacheVoz[texto] = it }
+        } else {
+            vozDelServidor(texto)
+        }
+
+    /** Frases cortas que se repiten ("Dime.", "A mandar."): se guardan para que suenen al instante. */
+    private val cacheVoz = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+
+    private suspend fun vozDelServidor(texto: String): ByteArray? = withContext(Dispatchers.IO) {
+        runCatching {
+            val con = URL(urlBase.trimEnd('/') + "/voz").openConnection() as HttpURLConnection
+            con.requestMethod = "POST"
+            con.connectTimeout = 4_000
+            con.readTimeout = 10_000
+            con.doOutput = true
+            con.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            try {
+                con.outputStream.use { it.write(JSONObject().put("texto", texto).toString().toByteArray()) }
+                when (con.responseCode) {
+                    200 -> con.inputStream.use { it.readBytes() }
+                    503 -> null.also { sinVoz = true } // el servidor no tiene clave de Google
+                    else -> null
+                }
+            } finally {
+                con.disconnect()
+            }
+        }.getOrNull()
+    }
+
+    /** El servidor no tiene la voz de Google: no se vuelve a pedir en esta sesión de la app. */
+    @Volatile private var sinVoz = false
+
+    private companion object {
+        const val CORTA = 40
     }
 
     /**
      * Manda lo que ha dicho el usuario, junto con los mensajes que han llegado al móvil desde la
      * última vez, y devuelve la respuesta de Jarvis.
      */
-    suspend fun enviar(texto: String, recibidos: List<Pair<Conversacion, MensajeRecibido>>): Respuesta {
-        val cuerpo = JSONObject().put("texto", texto)
+    suspend fun enviar(
+        texto: String,
+        recibidos: List<Pair<Conversacion, MensajeRecibido>>,
+        posicion: Punto? = null,
+        destino: Punto? = null,
+    ): Respuesta {
+        val cuerpo = JSONObject().put("texto", texto).put("con_voz", true)
         sesionId?.let { cuerpo.put("sesion_id", it) }
+        posicion?.let { cuerpo.put("posicion", it.json()) }
+        destino?.let { cuerpo.put("destino", it.json()) }
         if (recibidos.isNotEmpty()) {
             val lista = JSONArray()
             recibidos.forEach { (conv, m) ->
@@ -74,13 +132,20 @@ class ClienteJarvis(private val urlBase: String) {
         }
         val r = post("/mensaje", cuerpo)
         // El servidor puede pasar a otra sesión si la conversación se ha hecho muy larga.
-        sesionId = r.getInt("sesion_id")
+        sesionId = if (r.isNull("sesion_id")) sesionId else r.getInt("sesion_id")
         val acciones = r.optJSONArray("acciones") ?: JSONArray()
         return Respuesta(
             r.getString("respuesta"),
             (0 until acciones.length()).mapNotNull { Accion.de(acciones.getJSONObject(it)) },
+            audio(r),
         )
     }
+
+    private fun audio(r: JSONObject): ByteArray? =
+        r.optString("audio").takeIf { it.isNotEmpty() && !r.isNull("audio") }
+            ?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }
+
+    private fun Punto.json() = JSONObject().put("latitud", latitud).put("longitud", longitud)
 
     private suspend fun post(ruta: String, cuerpo: JSONObject): JSONObject =
         withContext(Dispatchers.IO) {

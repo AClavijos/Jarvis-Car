@@ -40,6 +40,20 @@ CREATE TABLE IF NOT EXISTS recordatorios (
     creado      TEXT NOT NULL,
     completado  INTEGER NOT NULL DEFAULT 0
 );
+
+-- Gasto: una fila por llamada a la API de Claude o a la voz de Google.
+CREATE TABLE IF NOT EXISTS uso (
+    id             INTEGER PRIMARY KEY,
+    fecha          TEXT NOT NULL,
+    servicio       TEXT NOT NULL,   -- 'claude' o 'voz'
+    modelo         TEXT,
+    entrada        INTEGER NOT NULL DEFAULT 0,
+    cache_leida    INTEGER NOT NULL DEFAULT 0,
+    cache_escrita  INTEGER NOT NULL DEFAULT 0,
+    salida         INTEGER NOT NULL DEFAULT 0,
+    caracteres     INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_uso_fecha ON uso(fecha);
 """
 
 FORMATO_FECHA = "%Y-%m-%d %H:%M"
@@ -208,3 +222,26 @@ class Memoria:
                 (*args, limite),
             ).fetchall()
         return {"datos": datos, "recordatorios": recordatorios, "conversaciones": conversaciones}
+
+    # ---------- Gasto ----------
+
+    def apuntar_uso(self, servicio: str, modelo: str | None = None, entrada: int = 0,
+                    cache_leida: int = 0, cache_escrita: int = 0, salida: int = 0,
+                    caracteres: int = 0) -> None:
+        with self._conexion() as con:
+            con.execute(
+                "INSERT INTO uso (fecha, servicio, modelo, entrada, cache_leida, cache_escrita, "
+                "salida, caracteres) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (self._marca(), servicio, modelo, entrada, cache_leida, cache_escrita, salida,
+                 caracteres),
+            )
+
+    def uso_del_mes(self) -> list[sqlite3.Row]:
+        """Totales de este mes por servicio y modelo."""
+        with self._conexion() as con:
+            return con.execute(
+                "SELECT servicio, modelo, SUM(entrada) AS entrada, SUM(cache_leida) AS cache_leida, "
+                "SUM(cache_escrita) AS cache_escrita, SUM(salida) AS salida, "
+                "SUM(caracteres) AS caracteres FROM uso WHERE fecha >= ? GROUP BY servicio, modelo",
+                (self.ahora().strftime("%Y-%m-01"),),
+            ).fetchall()

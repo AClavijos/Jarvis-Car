@@ -6,6 +6,14 @@
     <!-- Para escuchar con el micro del móvil cuando Jarvis está en segundo plano (ServicioEscucha). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- Ubicación: gasolineras de camino, el tiempo del saludo y dónde has aparcado (esta última,
+         al bajar del coche con Jarvis cerrado, necesita "todo el tiempo"). -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <!-- Saber cuándo se desconecta el Bluetooth del coche (para guardar dónde has aparcado). -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Para poder encontrar el reconocimiento de voz y la voz del sistema (Android 11+). -->
     <queries>
@@ -74,6 +82,15 @@
             android:name=".ServicioEscucha"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+
+        <!-- Al desconectarse el Bluetooth del coche, guarda dónde has aparcado. -->
+        <receiver
+            android:name=".AlBajarDelCoche"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.bluetooth.device.action.ACL_DISCONNECTED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Lee los mensajes de WhatsApp, Telegram, Discord…
              Se activa a mano: Ajustes → Notificaciones → Acceso a notificaciones → Jarvis. -->

@@ -80,7 +80,7 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
 
     private val principal = Handler(Looper.getMainLooper())
     private val cliente = ClienteJarvis(BuildConfig.SERVIDOR_URL)
-    private val voz = Voz(carContext)
+    private val voz = Voz(carContext, lifecycleScope, cliente::voz)
     private val oido = Oido(carContext)
     private val alLlegar: (Conversacion, List<MensajeRecibido>) -> Unit = ::alLlegarMensajes
     private val alPulsarTarjeta: (TarjetaJarvis.Boton) -> Unit = ::alPulsarTarjeta
@@ -111,19 +111,19 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
                 carContext, pruebaNavegar, IntentFilter(PRUEBA_NAVEGAR), ContextCompat.RECEIVER_EXPORTED,
             )
         }
-        Buzon.empezar()
+        val mensajesDe = Buzon.empezar()
         Buzon.alLlegar = alLlegar
         TarjetaJarvis.alPulsar = alPulsarTarjeta
         lifecycleScope.launch {
             delay(MARGEN_AL_ABRIR_MS)
             try {
-                var saludo = cliente.abrirSesion()
-                if (!Buzon.tieneAcceso(carContext)) {
-                    saludo += " Por cierto, para leerte los mensajes necesito el " +
-                        "acceso a las notificaciones del móvil."
-                }
+                // Para el tiempo del saludo vale una posición vieja: no hace falta esperar al GPS.
+                val saludo = cliente.abrirSesion(Ubicacion.ultima(carContext, Long.MAX_VALUE), mensajesDe)
+                var texto = saludo.texto
+                if (!Buzon.tieneAcceso(carContext)) texto += " Me falta el acceso a las notificaciones."
                 enConversacion = true
-                decir(saludo) // y después te escucha: empieza la conversación
+                // y después te escucha: empieza la conversación
+                decir(texto, audio = saludo.audio.takeIf { texto == saludo.texto })
             } catch (e: ErrorServidor) {
                 decir(e.message.orEmpty())
             }
@@ -283,10 +283,11 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
     }
 
     /** Dice el texto y, al acabar, hace [despues] (por defecto, seguir con la conversación). */
-    private fun decir(texto: String, despues: () -> Unit = ::seguir) {
+    /** Dice el texto (con [audio], el MP3 de la voz de Google, si lo hay) y después hace [despues]. */
+    private fun decir(texto: String, audio: ByteArray? = null, despues: () -> Unit = ::seguir) {
         ultimaRespuesta = texto
         cambiar(Estado.HABLANDO)
-        voz.hablar(texto, despues)
+        voz.hablar(texto, despues, audio)
     }
 
     /**
@@ -376,7 +377,14 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
         val recibidos = Buzon.pendientes()
         lifecycleScope.launch {
             val respuesta = try {
-                cliente.enviar(texto, recibidos).also { Buzon.enviados(recibidos) }
+                cliente.enviar(
+                    texto,
+                    recibidos,
+                    // Sin una posición reciente (sin Waze navegando), se pide una, como mucho 3 s.
+                    Ubicacion.ultima(carContext) ?: Ubicacion.actual(carContext, maxMs = 3_000),
+                    destinoVigente(),
+                )
+                    .also { Buzon.enviados(recibidos) }
             } catch (e: ErrorServidor) {
                 Respuesta(e.message.orEmpty(), emptyList())
             }
@@ -398,7 +406,7 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
         }
         // Las coordenadas del destino se buscan mientras Jarvis habla.
         val punto = destino?.let { d -> lifecycleScope.async { Lugares.buscar(carContext, d) } }
-        decir(respuesta.texto) {
+        decir(respuesta.texto, audio = respuesta.audio, despues = {
             if (destino == null && parada == null) {
                 seguir()
                 return@decir
@@ -416,7 +424,7 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
                     else -> seguir()
                 }
             }
-        }
+        })
     }
 
     /**
@@ -424,7 +432,14 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
      * sin ellas, Waze enseña los resultados de buscar el destino.
      * Devuelve null si ha ido bien, o lo que hay que decir si no.
      */
+    /** Adónde vas, para buscar gasolineras de camino (se olvida pasadas unas horas). */
+    private var destinoActual: Pair<Punto, Long>? = null
+
+    private fun destinoVigente(): Punto? =
+        destinoActual?.takeIf { System.currentTimeMillis() - it.second < DESTINO_VALIDO_MS }?.first
+
     private fun navegar(destino: String, punto: Punto?): String? {
+        destinoActual = punto?.let { it to System.currentTimeMillis() }
         val uri = if (punto != null) {
             String.format(Locale.US, "geo:%.6f,%.6f", punto.latitud, punto.longitud)
         } else {
@@ -528,6 +543,9 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
 
         /** Tras abrir un destino nuevo, espera antes de mandar la parada (si no, Waze la pierde). */
         const val ESPERA_PARADA_MS = 4_000L
+
+        /** El destino que se mandó a Waze se da por bueno durante este tiempo. */
+        const val DESTINO_VALIDO_MS = 3 * 60 * 60 * 1000L
 
         /** En una conversación, si no dices nada en este tiempo, Jarvis se calla y suelta el lateral. */
         const val SIN_VOZ_MS = 15_000L

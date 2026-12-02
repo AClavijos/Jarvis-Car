@@ -30,3 +30,24 @@ max_turnos_por_sesion = 30
 
 [general]
 zona_horaria = "Europe/Madrid"
+
+[gasto]
+# Tope de gasto al mes en dólares (Claude + voz). Al llegar, Jarvis deja de llamar a la API
+# hasta el mes siguiente. 0 = sin tope. Pon también un límite en platform.claude.com.
+tope_mensual_usd = 5.0
+# Voz de Google (Chirp 3 HD): dólares por millón de caracteres y caracteres gratis al mes.
+# Comprobado a 2 de diciembre de 2026 solo de forma aproximada: revisa
+# cloud.google.com/text-to-speech/pricing y corrígelo si ha cambiado.
+precio_voz_millon = 30.0
+# Al llegar a estos caracteres en el mes, el móvil vuelve a su voz (así la de Google no cuesta nada).
+voz_gratis_mes = 1000000
+
+[voz]
+# Voz de Google Cloud. La clave va en .env (GOOGLE_TTS_API_KEY); sin ella, el móvil usa su voz.
+# Nombre: es-ES-Chirp3-HD-<Voz>. Masculinas: Charon, Fenrir, Orus, Puck, Achird, Algenib,
+# Algieba, Alnilam, Enceladus, Iapetus, Rasalgethi, Sadachbia, Sadaltager, Schedar, Umbriel,
+# Zubenelgenubi. Femeninas: Kore, Aoede, Leda, Zephyr, Achernar, Autonoe, Callirrhoe, Despina,
+# Erinome, Gacrux, Laomedeia, Pulcherrima, Sulafat, Vindemiatrix.
+nombre = "es-ES-Chirp3-HD-Charon"
+# Velocidad: 1.0 normal, entre 0.25 y 2.0.
+velocidad = 1.1

@@ -45,6 +45,7 @@ object Buzon {
     private const val TAG = "JarvisBuzon"
     private const val MAX_SIN_ENVIAR = 30
     private const val OLVIDAR_TRAS_MS = 6 * 60 * 60 * 1000L
+    private const val RECIENTES_MS = 2 * 60 * 60 * 1000L
 
     private val conversaciones = LinkedHashMap<String, Conversacion>()
     private val porId = HashMap<String, Conversacion>()
@@ -59,9 +60,15 @@ object Buzon {
     fun tieneAcceso(context: Context): Boolean =
         context.packageName in NotificationManagerCompat.getEnabledListenerPackages(context)
 
-    /** Al abrir Jarvis: lo que llegó antes no se lee ni se manda al servidor. */
-    fun empezar() {
-        sinEnviar.clear()
+    /**
+     * Al abrir Jarvis: se olvida lo que llegó hace más de [RECIENTES_MS]; lo reciente se queda
+     * pendiente (va al servidor con la siguiente pregunta, por si dices "léemelos").
+     * Devuelve de quién es, para el saludo ("Mensajes de Laura y Marc").
+     */
+    fun empezar(): List<String> {
+        val limite = System.currentTimeMillis() - RECIENTES_MS
+        sinEnviar.removeAll { (_, m) -> m.hora < limite }
+        return sinEnviar.map { (conv, _) -> conv.chat }.distinct()
     }
 
     fun conversacion(id: String): Conversacion? = porId[id]

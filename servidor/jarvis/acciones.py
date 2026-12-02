@@ -137,12 +137,11 @@ NOMBRES_MOVIL = {h["name"] for h in MOVIL}
 _RESULTADOS = {
     "navegar": (
         "Enviado al móvil: abrirá la navegación cuando termines de hablar. Aún no sabes si ha "
-        "ido bien, así que no lo afirmes: di solo algo como 'Vamos para allá'."
+        "ido bien, así que no lo afirmes: di solo 'Vamos.' o 'Marchando.'"
     ),
     "anadir_parada": (
-        "Enviado al móvil: Waze le preguntará en pantalla cuando termines de hablar. Dile solo, "
-        "en pocas palabras, que toque 'Añadir parada' (por ejemplo: 'Te la pongo, toca Añadir "
-        "parada'). No digas que ya está añadida."
+        "Enviado al móvil: Waze le preguntará en pantalla cuando termines de hablar. Termina "
+        "con 'Toca Añadir parada.' y nada más. No digas que ya está añadida."
     ),
     "responder_mensaje": (
         "Preparado: el móvil le leerá el mensaje y le pedirá confirmación. No añadas nada: "
@@ -160,9 +159,9 @@ def musica(spotify: Spotify | None, nombre: str, entrada: dict) -> str:
     try:
         if nombre == "poner_musica":
             puesto = spotify.poner(str(entrada["consulta"]).strip(), str(entrada["tipo"]))
-            return f"Sonando {puesto}. Confírmalo en pocas palabras."
+            return f"Sonando {puesto}. Confírmalo en dos o tres palabras ('Estopa, marchando.')."
         spotify.controlar(str(entrada["orden"]))
-        return "Hecho. Confírmalo en una o dos palabras."
+        return "Hecho. Confírmalo en una palabra o no digas nada más que 'Hecho.'"
     except ErrorSpotify as e:
         raise ErrorHerramienta(str(e)) from None
 

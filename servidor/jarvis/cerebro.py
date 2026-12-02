@@ -5,20 +5,27 @@ import threading
 
 import anthropic
 
-from . import acciones, herramientas, personalidad
+from . import acciones, consultas, gasto, herramientas, personalidad, tiempo
 from .config import Config
+from .consultas import Situacion
+from .gasolineras import Gasolineras
 from .memoria import Memoria
 from .spotify import Spotify
+from .voz import Voz
 
 log = logging.getLogger("jarvis")
 
 # Máximo de idas y vueltas con herramientas en un mismo turno, para no quedarse en bucle.
 MAX_VUELTAS = 8
 
-HERRAMIENTAS = herramientas.HERRAMIENTAS + acciones.HERRAMIENTAS
+HERRAMIENTAS = herramientas.HERRAMIENTAS + acciones.HERRAMIENTAS + consultas.HERRAMIENTAS
 
 RESPUESTA_LIO = "Uf, me he liado con eso. ¿Me lo repites de otra forma?"
 RESPUESTA_RECHAZO = "Con eso no te puedo ayudar."
+RESPUESTA_TOPE = "Este mes he llegado al tope de gasto."
+
+# Si Jarvis lleva este tiempo sin abrirse, el siguiente saludo es "de inicio de viaje" (con el tiempo).
+HUECO_VIAJE_S = 2 * 60 * 60
 
 # Herramientas cuyo contenido ya queda en la memoria, marcadas así en el texto que se resume.
 GUARDADOS = {
@@ -41,13 +48,41 @@ class Jarvis:
         self.spotify = Spotify(*config.spotify) if config.spotify else None
         if self.spotify is None:
             log.info("Spotify sin vincular: la música no funcionará (ver spotify_login.py)")
+        self.gasolineras = Gasolineras()
+        self.gasolineras.precargar()
+        self._ultimo_resumen = None
+        self.voz = (
+            Voz(config.voz_clave, config.voz_nombre, config.voz_velocidad,
+                al_usar=lambda n: self.memoria.apuntar_uso("voz", caracteres=n),
+                # Al gastar los caracteres gratis del mes, vuelve la voz del móvil (coste cero).
+                permitido=lambda: self.gasto_del_mes()["caracteres_voz"] < config.voz_gratis_mes)
+            if config.voz_clave else None
+        )
+        if self.voz is None:
+            log.info("Sin GOOGLE_TTS_API_KEY: el móvil usará su propia voz")
+        self.precios = consultas.Precios(
+            config.tope_mensual_usd, config.precio_voz_millon, config.voz_gratis_mes
+        )
 
     # ---------- Sesiones ----------
 
-    def abrir_sesion(self) -> tuple[int, str]:
-        """Empieza una conversación nueva y devuelve su id y el saludo."""
-        sesion_id = self.memoria.crear_sesion()
-        return sesion_id, personalidad.saludo(self.memoria.ahora())
+    def saludo(self, posicion=None, mensajes_de: list[str] | None = None) -> str:
+        """Saludo al abrir Jarvis. La conversación no se crea hasta el primer mensaje.
+
+        En el primer saludo de cada viaje (si hace rato que no se abre) va con el resumen: el
+        tiempo y de quién hay mensajes. Si se abre a menudo, solo "Dime".
+        """
+        ahora = self.memoria.ahora()
+        primero = self._ultimo_resumen is None or (ahora - self._ultimo_resumen).total_seconds() > HUECO_VIAJE_S
+        tiempo_hoy = None
+        if primero:
+            self._ultimo_resumen = ahora
+            if posicion is not None:
+                tiempo_hoy = tiempo.resumen(posicion.latitud, posicion.longitud, str(self.config.zona_horaria))
+        texto = personalidad.saludo(ahora, tiempo_hoy if primero else None, mensajes_de or [], completo=primero)
+        if self.tope_superado():
+            texto += " " + RESPUESTA_TOPE
+        return texto
 
     def _sesion_utilizable(self, sesion_id: int | None) -> int | None:
         """Devuelve el id si la sesión existe, sigue abierta y no ha llegado al tope de turnos."""
@@ -88,18 +123,33 @@ class Jarvis:
 
     # ---------- Conversación ----------
 
+    def gasto_del_mes(self) -> dict:
+        return gasto.del_mes(self.memoria, self.precios.precio_voz_millon, self.precios.voz_gratis_mes)
+
+    def tope_superado(self) -> bool:
+        tope = self.precios.tope_mensual_usd
+        return tope > 0 and self.gasto_del_mes()["total"] >= tope
+
     def responder(
-        self, sesion_id: int | None, texto: str, recibidos: str | None = None
-    ) -> tuple[int, str, list[dict]]:
+        self,
+        sesion_id: int | None,
+        texto: str,
+        recibidos: str | None = None,
+        situacion: Situacion = Situacion(),
+    ) -> tuple[int | None, str, list[dict]]:
         """Procesa lo que ha dicho el usuario.
 
         `recibidos` son los mensajes que han llegado al móvil desde la última vez, ya en texto.
         Devuelve el id de sesión (puede ser otro), la respuesta y las acciones para el móvil.
+        La sesión se crea aquí, con el primer mensaje: abrir Jarvis sin decir nada no deja nada.
         """
+        if self.tope_superado():
+            log.warning("Tope de gasto del mes alcanzado: no se llama a la API")
+            return sesion_id, RESPUESTA_TOPE, []
         sesion_id = self._sesion_utilizable(sesion_id) or self.memoria.crear_sesion()
         with self._cerrojo(sesion_id):
             try:
-                return self._turno(sesion_id, texto, recibidos)
+                return self._turno(sesion_id, texto, recibidos, situacion)
             except anthropic.BadRequestError as e:
                 if not self.memoria.mensajes(sesion_id):
                     raise
@@ -109,14 +159,14 @@ class Jarvis:
                 self.memoria.cerrar_sesion(sesion_id)
         sesion_id = self.memoria.crear_sesion()
         with self._cerrojo(sesion_id):
-            return self._turno(sesion_id, texto, recibidos)
+            return self._turno(sesion_id, texto, recibidos, situacion)
 
     def _cerrojo(self, sesion_id: int) -> threading.Lock:
         with self._cerrojo_cerrojos:
             return self._cerrojos.setdefault(sesion_id, threading.Lock())
 
     def _turno(
-        self, sesion_id: int, texto: str, recibidos: str | None
+        self, sesion_id: int, texto: str, recibidos: str | None, situacion: Situacion
     ) -> tuple[int, str, list[dict]]:
         """Un turno completo en una sesión: llamadas a Claude y herramientas hasta la respuesta."""
         sistema = self._sistema(sesion_id)
@@ -142,6 +192,7 @@ class Jarvis:
                 cache_control={"type": "ephemeral"},
             )
             uso = respuesta.usage
+            self._apuntar(respuesta)
             log.info(
                 "modelo=%s stop=%s entrada=%s cache_leida=%s cache_escrita=%s salida=%s",
                 respuesta.model,
@@ -162,7 +213,10 @@ class Jarvis:
             if respuesta.stop_reason == "tool_use":
                 nuevos.append({"role": "assistant", "content": contenido})
                 nuevos.append(
-                    {"role": "user", "content": self._ejecutar_herramientas(respuesta, para_el_movil)}
+                    {
+                        "role": "user",
+                        "content": self._ejecutar_herramientas(respuesta, para_el_movil, situacion),
+                    }
                 )
                 continue
 
@@ -180,15 +234,41 @@ class Jarvis:
         log.warning("Demasiadas vueltas con herramientas; turno no guardado")
         return sesion_id, RESPUESTA_LIO, []
 
-    def _ejecutar_herramientas(self, respuesta, para_el_movil: list[dict]) -> list[dict]:
+    def _apuntar(self, respuesta) -> None:
+        """Apunta los tokens de una llamada para el control del gasto."""
+        u = respuesta.usage
+        self.memoria.apuntar_uso(
+            "claude",
+            modelo=respuesta.model,
+            entrada=u.input_tokens or 0,
+            cache_leida=u.cache_read_input_tokens or 0,
+            cache_escrita=u.cache_creation_input_tokens or 0,
+            salida=u.output_tokens or 0,
+        )
+
+    def _ejecutar_herramientas(
+        self, respuesta, para_el_movil: list[dict], situacion: Situacion
+    ) -> list[dict]:
         """Ejecuta todas las herramientas pedidas y devuelve los resultados en un solo mensaje.
 
         Las del móvil no se ejecutan aquí: se añaden a `para_el_movil`.
         """
         resultados = []
+        # Si en la misma respuesta pide navegar y buscar gasolinera, la gasolinera va de camino
+        # a ese destino aunque Claude no se lo haya pasado.
+        navegar_a = next(
+            (b.input.get("destino") for b in respuesta.content
+             if b.type == "tool_use" and b.name == "navegar"),
+            None,
+        )
         for bloque in respuesta.content:
             if bloque.type != "tool_use":
                 continue
+            # Copia: el historial guarda la petición tal cual la hizo Claude (si se tocara, la API
+            # rechazaría la conversación).
+            entrada = dict(bloque.input)
+            if bloque.name == "buscar_gasolinera" and navegar_a and not entrada.get("destino"):
+                entrada["destino"] = navegar_a
             resultado = {"type": "tool_result", "tool_use_id": bloque.id}
             try:
                 if bloque.name in acciones.NOMBRES_MOVIL:
@@ -196,6 +276,11 @@ class Jarvis:
                     para_el_movil.append(accion)
                 elif bloque.name in acciones.NOMBRES_MUSICA:
                     resultado["content"] = acciones.musica(self.spotify, bloque.name, bloque.input)
+                elif bloque.name in consultas.NOMBRES:
+                    resultado["content"] = consultas.ejecutar(
+                        bloque.name, entrada, situacion, self.gasolineras, self.memoria,
+                        self.precios, para_el_movil,
+                    )
                 else:
                     resultado["content"] = herramientas.ejecutar(
                         self.memoria, bloque.name, bloque.input
@@ -244,6 +329,7 @@ class Jarvis:
             messages=[{"role": "user", "content": "\n".join(lineas)}],
             output_config={"effort": self.config.esfuerzo_resumen},
         )
+        self._apuntar(respuesta)
         resumen = " ".join(b.text for b in respuesta.content if b.type == "text").strip()
         if respuesta.stop_reason != "end_turn" or not resumen:
             log.warning("Resumen de la sesión %s fallido (stop=%s)", sesion_id, respuesta.stop_reason)

@@ -26,6 +26,14 @@ class Config:
     zona_horaria: ZoneInfo
     # (client_id, client_secret, refresh_token), o None si Spotify no está vinculado.
     spotify: tuple[str, str, str] | None = None
+    # Gasto: tope mensual en dólares (0 = sin tope) y precio de la voz de Google.
+    tope_mensual_usd: float = 5.0
+    precio_voz_millon: float = 30.0
+    voz_gratis_mes: int = 1_000_000
+    # Voz de Google Cloud: clave (None = el móvil usa su voz), nombre y velocidad.
+    voz_clave: str | None = None
+    voz_nombre: str = "es-ES-Chirp3-HD-Charon"
+    voz_velocidad: float = 1.0
 
 
 def _spotify() -> tuple[str, str, str] | None:
@@ -49,6 +57,8 @@ def cargar_config() -> Config:
     cerebro = datos["cerebro"]
     memoria = datos["memoria"]
     general = datos["general"]
+    gasto = datos.get("gasto", {})
+    voz = datos.get("voz", {})
 
     return Config(
         api_key=api_key,
@@ -63,4 +73,10 @@ def cargar_config() -> Config:
         max_turnos_por_sesion=int(memoria["max_turnos_por_sesion"]),
         zona_horaria=ZoneInfo(general["zona_horaria"]),
         spotify=_spotify(),
+        tope_mensual_usd=float(gasto.get("tope_mensual_usd", 5.0)),
+        precio_voz_millon=float(gasto.get("precio_voz_millon", 30.0)),
+        voz_gratis_mes=int(gasto.get("voz_gratis_mes", 1_000_000)),
+        voz_clave=os.environ.get("GOOGLE_TTS_API_KEY", "").strip() or None,
+        voz_nombre=voz.get("nombre", "es-ES-Chirp3-HD-Charon"),
+        voz_velocidad=float(voz.get("velocidad", 1.0)),
     )
