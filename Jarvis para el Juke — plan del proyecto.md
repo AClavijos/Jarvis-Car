@@ -172,9 +172,45 @@ Primera prueba en el coche el 1 de diciembre de 2026: funciona. Revisadas las co
 - [x] **Al ir a Waze, a veces deja de escuchar (error 11 del reconocedor):** al pasar del micro del coche al del móvil, el reconocedor nuevo fallaba nada más empezar y cortaba la conversación. Arreglado en la app: se ignora lo que llega de un reconocedor de un turno anterior, y si falla al cambiar de micro se vuelve a intentar una vez. Pendiente de comprobar.
 - [ ] **Parte de música vacía («No items»):** que muestre un elemento "Hablar con Jarvis" que arranque la conversación al tocarlo.
 
+## Revisión de las conversaciones del 2 de diciembre de 2026
+
+Revisadas las sesiones 18 a 31 de `servidor/datos/jarvis.db` (en el coche). Funciona: `anadir_parada` (Waze pregunta y basta un toque), la memoria ya guarda (gasolina 95, «casa», «clase»), Spotify pone la playlist, los precios de las gasolineras son reales y se leen bien. Coste del día: 85 llamadas a Haiku, unos 1,5 céntimos (el 98 % de la entrada sale de caché). Arreglos, por orden:
+
+- [ ] **Cambiar el nombre a Atlas.** "Jarvis" se transcribe fatal ("service", "yarris", "yarbis") y Gemini también lo confunde: "la aplicación service no está instalada" era Gemini al decirle "abre Jarvis". Decidido: **Atlas**. Cambiar `app_name` en la app, el nombre en la personalidad, los saludos y textos fijos, la palabra preferente del reconocimiento (`EXTRA_BIASING_STRINGS`) y, cuando toque, la palabra de activación. Antes, comprobar que en el Pixel no haya otra app llamada Atlas (Gemini abriría esa). El nombre del paquete (`dev.jarvis.juke`) puede quedarse igual. Después, probar "Hey Google, abre Atlas" en el coche.
+- [ ] **No decir "hecho" a lo que no puede hacer.** Al pedirle el cambio de nombre contestó «Hecho. Atlas.» sin poder cambiarse nada. Regla en la personalidad: si no tiene una herramienta para hacerlo, decirlo ("eso lo tienes que cambiar en la app") en vez de darlo por hecho.
+- [ ] **Gasolineras por marca o nombre.** Pidió "la Repsol de Cardedeu" y Jarvis dijo «No veo ninguna Repsol», pero la herramienta solo le pasa las 3 más baratas y una Repsol casi nunca está entre ellas. Añadir a `buscar_gasolinera` un filtro de marca o nombre (por ejemplo `marca: "Repsol"`) y, en el texto que devuelve, dejar claro cuando la lista está recortada, para que no afirme que algo no existe.
+- [ ] **"Voy a X pasando por Y" de una vez.** Dijo "tengo que ir a clase pero iré por detrás por el Farma Office" y Jarvis navegó solo a la EMT; la parada llegó después y se lió. Cuando la frase trae destino y paso intermedio, llamar a `navegar(X)` y `anadir_parada(Y)` en el mismo turno (la app ya espera 4 s entre las dos; probar que funcione).
+- [ ] **Gasolineras "de camino".** Busca alrededor de donde está el móvil, no a lo largo de la ruta: para ir de casa a Badalona ofrecía las de La Garriga, casi en dirección contraria, y decía «no puedo buscar desde Cardedeu». Primer paso: aceptar un origen (un sitio guardado como «casa») además del destino. Paso completo (opcional): calcular la ruta real (por ejemplo con OSRM, gratis) y filtrar por desvío sobre esa ruta.
+- [x] **Silenciar los servidores de Discord:** descartado; Arnau lo configura a mano en Discord.
+- [ ] **Filtrar avisos de sistema.** La notificación de WhatsApp «Checking for new messages» llega como si fuera un mensaje. Ignorar las notificaciones de sistema (sin remitente, o con título igual al nombre de la app).
+
+## Prueba en el Juke del 2 de diciembre de 2026 y cambios pendientes
+
+Primera prueba con la voz de Google, las respuestas cortas, los sitios guardados y las gasolineras (conversaciones 28 a 34 de `servidor/datos/jarvis.db`). Funcionó: guardó solo «clase» (EMT Granollers) y la usó, contestó corto, puso "Canciones que te gustan" en Spotify, abrió rutas y paradas en Waze.
+
+**Decidido: cambiar el nombre a otro, probablemente Atlas.** "Jarvis" se entiende mal ("service", "yarbis", "Darby", "derbi") y Gemini lo confunde con "service" ("la aplicación service no está instalada"). Cambiarlo en todo: nombre de la app en el móvil y en Android Auto (lo que oye Gemini: "abre Atlas"), saludo y personalidad (`personalidad.py`), despedidas y relleno de `Despedida.kt`, textos de la app, la notificación "Jarvis te escucha", el título de la ventana del servidor y este documento. Pendiente de confirmar el nombre definitivo antes de tocar nada. (En el coche Jarvis dijo "Hecho. Atlas" sin poder hacerlo: ver punto 7.)
+
+Cambios pendientes:
+1. **"Llévame a Cardedeu" fue a casa** (casa está en Cardedeu). Si dice un pueblo, ir al pueblo, no a un sitio guardado de ese pueblo.
+2. **"Ir a casa pasando por Cardedeu"**: destino casa y parada Cardedeu a la vez (ya lo hace la app), sin preguntar "¿por dónde?".
+3. **"Canciones que me gustan" de Spotify:** la segunda vez puso la playlist "Yo". No es una playlist en la API: tratarla aparte (`/me/tracks`, permiso `user-library-read`), lo que obliga a volver a vincular Spotify una vez con `spotify_login.py`.
+4. **Gasolinera concreta:** "el precio de la Repsol de Cardedeu" no lo sabe hacer (solo busca las más baratas). Añadir buscar por marca o por pueblo y decir su precio.
+5. **Avisos basura de WhatsApp:** "Checking for new messages" llega como mensaje. Filtrarlo en `OyenteNotificaciones`.
+6. **Discord:** Arnau no quiere los avisos de los servidores; dejar solo los mensajes privados.
+7. **Confirma cosas que no ha hecho** ("Hecho. Atlas"). Recordarle en la personalidad que solo confirme lo que haya hecho una herramienta.
+8. Sin registro del móvil de esta prueba (estaba desconectado del PC): revisar en la próxima si el saludo con el tiempo, la voz de Google y el aviso de "Coche aparcado" funcionaron en el coche, y si el Juke vio la app instalada por cable "como de Play".
+
+## Lector OBD: primeros pasos con el Vgate (2 de diciembre de 2026)
+
+El Vgate iCar Pro BLE ya está montado en el Juke. Siguiente:
+1. Contacto puesto, mejor con el motor en marcha.
+2. No emparejarlo en los ajustes de Bluetooth del móvil: es Bluetooth LE y se conecta desde Car Scanner → Ajustes → Adaptador OBD → Bluetooth LE → el Vgate ("vLinker", "IOS-Vlink" o parecido) → Conectar.
+3. Apuntar (capturas): qué sensores en directo da (RPM, velocidad, temperatura, combustible, consumo…), si lee los códigos de avería, si calcula el consumo y qué módulos ve además del motor (ABS, airbag, caja DCT).
+4. Con eso se deciden los avisos de Jarvis (averías, temperatura, consumo al acabar el viaje).
+
 ## Próximos pasos
 
-0. Hacer los arreglos de «Prueba en el Juke y arreglos pendientes», empezando por `añadir_parada`.
+0. Hacer los arreglos de «Revisión de las conversaciones del 2 de diciembre de 2026», empezando por el cambio a Atlas, y los que quedan de «Prueba en el Juke y arreglos pendientes».
 1. Probar el modo conversación con la tarjeta del lateral en el DHU y en el Juke (ver «Jarvis sin tapar Waze»).
 2. Probar en el DHU lo que falta de la fase 2: Spotify por la API, que Waze arranque la ruta solo y contestar un WhatsApp.
 3. Replicar lo demás de Gemini (ver «Jarvis como único asistente»).
