@@ -1,4 +1,4 @@
-package dev.jarvis.juke
+package dev.atlas.juke
 
 import android.Manifest
 import android.app.Activity
@@ -28,8 +28,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * La pantalla de Jarvis en el móvil (no en el coche): permisos y estado del servidor.
- * Además le da a Jarvis un icono en el móvil, para que el asistente de Google sepa que existe.
+ * La pantalla de Atlas en el móvil (no en el coche): permisos y estado del servidor.
+ * Además le da a Atlas un icono en el móvil, para que el asistente de Google sepa que existe.
  */
 class AjustesActivity : Activity() {
 
@@ -38,15 +38,16 @@ class AjustesActivity : Activity() {
     private lateinit var estadoMicro: TextView
     private lateinit var estadoServidor: TextView
     private lateinit var estadoUbicacion: TextView
+    private lateinit var estadoContactos: TextView
     private lateinit var estadoCoche: TextView
     private lateinit var estadoAparcado: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // "Pon … en Jarvis" dicho al asistente: en vez de abrir esta pantalla, empieza a escuchar.
+        // "Pon … en Atlas" dicho al asistente: en vez de abrir esta pantalla, empieza a escuchar.
         if (intent?.action == MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) {
-            Log.i("JarvisAjustes", "Búsqueda por voz: '${intent.getStringExtra(SearchManager.QUERY)}'")
-            TarjetaJarvis.alPulsar?.invoke(TarjetaJarvis.Boton.EMPEZAR)
+            Log.i("AtlasAjustes", "Búsqueda por voz: '${intent.getStringExtra(SearchManager.QUERY)}'")
+            TarjetaAtlas.alPulsar?.invoke(TarjetaAtlas.Boton.EMPEZAR)
             finish()
             return
         }
@@ -55,9 +56,9 @@ class AjustesActivity : Activity() {
         val raiz = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(margen, margen * 3, margen, margen)
-            setBackgroundColor(getColor(R.color.jarvis_fondo))
+            setBackgroundColor(getColor(R.color.atlas_fondo))
         }
-        raiz.addView(texto("Jarvis", 32f, getColor(R.color.jarvis_acento)))
+        raiz.addView(texto("Atlas", 32f, getColor(R.color.atlas_acento)))
         raiz.addView(texto("Versión ${packageManager.getPackageInfo(packageName, 0).versionName} · se usa desde Android Auto", 14f, GRIS))
 
         estadoNotificaciones = seccion(raiz, "Acceso a notificaciones", "Abrir ajustes") {
@@ -67,6 +68,9 @@ class AjustesActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
         }
         estadoUbicacion = seccion(raiz, "Ubicación", "Dar permiso") { pedirUbicacion() }
+        estadoContactos = seccion(raiz, "Contactos (para llamar)", "Dar permiso") {
+            requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 5)
+        }
         estadoCoche = seccion(raiz, "Bluetooth del coche", "Elegir") { elegirCoche() }
         estadoAparcado = seccion(raiz, "Dónde has aparcado", "Ver en el mapa") {
             Aparcamiento.ultimo(this)?.let { startActivity(Aparcamiento.intentMapa(it)) }
@@ -74,7 +78,7 @@ class AjustesActivity : Activity() {
         estadoServidor = seccion(raiz, "Servidor (${BuildConfig.SERVIDOR_URL})", "Probar") { probarServidor() }
 
         val desplazable = android.widget.ScrollView(this).apply {
-            setBackgroundColor(getColor(R.color.jarvis_fondo))
+            setBackgroundColor(getColor(R.color.atlas_fondo))
             addView(raiz, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
         setContentView(desplazable, LinearLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
@@ -82,6 +86,7 @@ class AjustesActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        estadoContactos.text = if (Contactos.tienePermiso(this)) "✓ Concedido" else "✗ Sin permiso: no podrá llamar"
         estadoNotificaciones.text =
             if (Buzon.tieneAcceso(this)) "✓ Activado: puede leerte los mensajes" else "✗ Desactivado: no te leerá los mensajes"
         estadoMicro.text =
@@ -93,7 +98,7 @@ class AjustesActivity : Activity() {
         estadoUbicacion.text = when {
             Ubicacion.tienePermisoSiempre(this) -> "✓ Todo el tiempo"
             Ubicacion.tienePermiso(this) ->
-                "Solo con Jarvis abierto: para guardar dónde aparcas, pon «Permitir todo el tiempo»"
+                "Solo con Atlas abierto: para guardar dónde aparcas, pon «Permitir todo el tiempo»"
             else -> "✗ Sin permiso: sin gasolineras de camino ni el tiempo"
         }
         estadoCoche.text = Aparcamiento.nombreCoche(this)?.let { "✓ $it" }

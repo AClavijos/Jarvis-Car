@@ -36,23 +36,31 @@ HERRAMIENTAS = [
                     "type": "string",
                     "description": (
                         "Pueblo o ciudad adonde va si lo ha dicho en esta conversación "
-                        "('Badalona'); sin él busca alrededor, y puede ser hacia atrás. "
-                        "Cadena vacía solo si no lo ha dicho (se usa el destino de Waze)."
+                        "('Badalona'), o el pueblo de la gasolinera que pregunta ('la Repsol de "
+                        "Cardedeu' → 'Cardedeu'); sin él busca alrededor, y puede ser hacia atrás. "
+                        "Cadena vacía solo si no ha dicho ningún pueblo (se usa el destino de Waze)."
                     ),
                 },
                 "poner_parada": {
                     "type": "boolean",
                     "description": "True para mandar la más barata como parada. False si quiere elegir él.",
                 },
+                "marca": {
+                    "type": "string",
+                    "description": (
+                        "Solo las de esta marca o nombre si la pide ('Repsol', 'Bonarea', "
+                        "'Plenoil'). Cadena vacía si le vale cualquiera."
+                    ),
+                },
             },
-            "required": ["combustible", "desvio_max_min", "destino", "poner_parada"],
+            "required": ["combustible", "desvio_max_min", "destino", "poner_parada", "marca"],
             "additionalProperties": False,
         },
         "strict": True,
     },
     {
         "name": "consultar_gasto",
-        "description": "Cuánto lleva gastado Jarvis este mes (Claude y la voz) y el tope mensual.",
+        "description": "Cuánto lleva gastado Atlas este mes (Claude y la voz) y el tope mensual.",
         "input_schema": {"type": "object", "properties": {}, "additionalProperties": False},
         "strict": True,
     },
@@ -113,22 +121,34 @@ def ejecutar(
             raise ErrorHerramienta(
                 "El móvil no ha mandado la ubicación (¿falta el permiso de ubicación?)."
             )
+        if not gasolineras.hay_datos():
+            raise ErrorHerramienta(
+                "Ahora no tengo los precios: la web del Ministerio no responde. Dile solo eso."
+            )
         # El destino que dice ahora manda sobre el que tenga Waze.
         destino = situacion.destino
         nombre_destino = str(entrada.get("destino") or "").strip()
         if nombre_destino:
             destino = lugares.localidad(nombre_destino) or destino
         pedido = max(1, int(entrada.get("desvio_max_min") or 10))
+        marca = str(entrada.get("marca") or "").strip()
         encontradas, desvio = gasolineras.buscar(
             combustible=str(entrada["combustible"]),
             posicion=situacion.posicion,
             destino=destino,
             desvio_max_min=pedido,
             precio_max=entrada.get("precio_max"),
+            marca=marca or None,
         )
         if not encontradas:
-            return f"Ninguna cumple eso a menos de {desvio} minutos de su camino."
-        lineas = []
+            de_marca = f" de {marca}" if marca else ""
+            return f"Ninguna{de_marca} cumple eso a menos de {desvio} minutos de su camino."
+        lineas = [
+            "Solo son las más baratas de su camino, no todas: no digas que una gasolinera no "
+            "existe porque no esté aquí."
+        ]
+        if marca:
+            lineas.append(f"Solo las de {marca}.")
         if destino is None:
             lineas.append("No sé adónde va: son las de alrededor.")
         if desvio > pedido:

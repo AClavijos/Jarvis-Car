@@ -44,13 +44,13 @@ def _spotify() -> tuple[str, str, str] | None:
 
 def cargar_config() -> Config:
     load_dotenv(CARPETA_SERVIDOR / ".env")
-    api_key = os.environ.get("JARVIS_API_KEY", "").strip()
+    api_key = os.environ.get("ATLAS_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError(
-            "Falta JARVIS_API_KEY. Copia .env.example como .env y pon tu clave."
+            "Falta ATLAS_API_KEY. Copia .env.example como .env y pon tu clave."
         )
 
-    ruta = Path(os.environ.get("JARVIS_CONFIG", CARPETA_SERVIDOR / "config.toml"))
+    ruta = Path(os.environ.get("ATLAS_CONFIG", CARPETA_SERVIDOR / "config.toml"))
     with open(ruta, "rb") as f:
         datos = tomllib.load(f)
 

@@ -8,16 +8,16 @@
     <path
         android:pathData="M24.00,7.00 A17,17 0 0 1 36.47,12.45 M40.17,18.75 A17,17 0 0 1 38.84,32.29 M33.99,37.75 A17,17 0 0 1 20.70,40.68 M14.01,37.75 A17,17 0 0 1 7.12,26.02 M7.83,18.75 A17,17 0 0 1 16.87,8.57"
         android:strokeWidth="1.6"
-        android:strokeColor="@color/jarvis_acento"
+        android:strokeColor="@color/atlas_acento"
         android:strokeAlpha="0.9"
         android:strokeLineCap="round" />
     <path
         android:pathData="M24,13 a11,11 0 1 1 0,22 a11,11 0 1 1 0,-22"
         android:strokeWidth="1.2"
-        android:strokeColor="@color/jarvis_acento"
+        android:strokeColor="@color/atlas_acento"
         android:strokeAlpha="0.4" />
     <path
         android:fillAlpha="0.6"
-        android:fillColor="@color/jarvis_acento"
+        android:fillColor="@color/atlas_acento"
         android:pathData="M24,19.5 a4.5,4.5 0 1 1 0,9 a4.5,4.5 0 1 1 0,-9" />
 </vector>

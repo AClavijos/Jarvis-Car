@@ -1,4 +1,4 @@
-# Configuración de Jarvis. La clave de API NO va aquí: va en .env (JARVIS_API_KEY).
+# Configuración de Atlas. La clave de API NO va aquí: va en .env (ATLAS_API_KEY).
 
 [cerebro]
 # Modelo de Claude. Para cambiarlo basta con editar esta línea y reiniciar el servidor.
@@ -18,7 +18,7 @@ esfuerzo_resumen = "low"
 
 [memoria]
 # Ruta de la base de datos SQLite, relativa a esta carpeta.
-base_de_datos = "datos/jarvis.db"
+base_de_datos = "datos/atlas.db"
 
 # Cuántos datos guardados y resúmenes de conversaciones anteriores se le pasan a Claude al empezar.
 max_datos_en_contexto = 100
@@ -32,7 +32,7 @@ max_turnos_por_sesion = 30
 zona_horaria = "Europe/Madrid"
 
 [gasto]
-# Tope de gasto al mes en dólares (Claude + voz). Al llegar, Jarvis deja de llamar a la API
+# Tope de gasto al mes en dólares (Claude + voz). Al llegar, Atlas deja de llamar a la API
 # hasta el mes siguiente. 0 = sin tope. Pon también un límite en platform.claude.com.
 tope_mensual_usd = 5.0
 # Voz de Google (Chirp 3 HD): dólares por millón de caracteres y caracteres gratis al mes.

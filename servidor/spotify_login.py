@@ -1,4 +1,4 @@
-"""Vincula Jarvis con tu cuenta de Spotify (una sola vez).
+"""Vincula Atlas con tu cuenta de Spotify (una sola vez).
 
 Antes: crea una app en https://developer.spotify.com/dashboard con la Redirect URI
 http://127.0.0.1:8888/callback y pon en .env SPOTIFY_CLIENT_ID y SPOTIFY_CLIENT_SECRET.
@@ -18,7 +18,7 @@ from pathlib import Path
 import httpx
 from dotenv import load_dotenv, set_key
 
-from jarvis.spotify import PERMISOS, TOKEN
+from atlas.spotify import PERMISOS, TOKEN
 
 ENV = Path(__file__).resolve().parent / ".env"
 REDIRECCION = "http://127.0.0.1:8888/callback"
@@ -53,7 +53,7 @@ def main() -> None:
         def log_message(self, *args):
             pass
 
-    print("Abriendo el navegador para que aceptes el acceso de Jarvis a Spotify…")
+    print("Abriendo el navegador para que aceptes el acceso de Atlas a Spotify…")
     webbrowser.open(url)
     with http.server.HTTPServer(("127.0.0.1", 8888), Manejador) as servidor:
         while "code" not in recibido and "error" not in recibido:
@@ -70,7 +70,7 @@ def main() -> None:
     if r.status_code != 200:
         sys.exit(f"Spotify ha rechazado el código ({r.status_code}): {r.text[:200]}")
     set_key(str(ENV), "SPOTIFY_REFRESH_TOKEN", r.json()["refresh_token"])
-    print("Hecho: Spotify vinculado y guardado en .env. Reinicia el servidor de Jarvis.")
+    print("Hecho: Spotify vinculado y guardado en .env. Reinicia el servidor de Atlas.")
 
 
 if __name__ == "__main__":

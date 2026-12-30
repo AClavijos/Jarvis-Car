@@ -1,4 +1,4 @@
-package dev.jarvis.juke
+package dev.atlas.juke
 
 import android.Manifest
 import android.annotation.SuppressLint
@@ -32,11 +32,11 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
- * La pantalla de Jarvis en el coche (diseño "B") y el modo conversación.
+ * La pantalla de Atlas en el coche (diseño "B") y el modo conversación.
  *
- * Conversación: después de cada respuesta Jarvis vuelve a escucharte, hasta que te despides
+ * Conversación: después de cada respuesta Atlas vuelve a escucharte, hasta que te despides
  * ("gracias gordito", "ya está"…), pasan 15 segundos sin que digas nada o pulsas Parar.
- * Mientras dura, Jarvis ocupa la tarjeta de música del lateral ([TarjetaJarvis]) y Spotify se
+ * Mientras dura, Atlas ocupa la tarjeta de música del lateral ([TarjetaAtlas]) y Spotify se
  * pausa; al acabar, Spotify vuelve. Así se puede hablar con Waze delante.
  *
  * Micrófono: con esta pantalla delante, el del coche; en segundo plano, el del móvil (Android
@@ -45,14 +45,14 @@ import java.util.Locale
  * Además ejecuta lo que pide el servidor (navegación, contestar mensajes), lee en voz alta los
  * mensajes que llegan y pide confirmación antes de enviar una respuesta.
  */
-class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycleObserver {
+class AtlasScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycleObserver {
 
     private enum class Estado(@param:DrawableRes val icono: Int, val nombre: String) {
         CONECTANDO(R.drawable.ic_estado_piensa, "Conectando…"),
-        HABLANDO(R.drawable.ic_estado_habla, "Jarvis"),
+        HABLANDO(R.drawable.ic_estado_habla, "Atlas"),
         ESCUCHANDO(R.drawable.ic_estado_escucha, "Te escucho…"),
         PENSANDO(R.drawable.ic_estado_piensa, "Pensando…"),
-        ESPERANDO(R.drawable.ic_estado_espera, "Jarvis"),
+        ESPERANDO(R.drawable.ic_estado_espera, "Atlas"),
     }
 
     /** Un mensaje preparado que espera tu sí antes de enviarse. */
@@ -60,10 +60,10 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
 
     private var estado = Estado.CONECTANDO
 
-    /** Si estamos en una conversación (Jarvis vuelve a escuchar tras cada respuesta). */
+    /** Si estamos en una conversación (Atlas vuelve a escuchar tras cada respuesta). */
     private var enConversacion = false
 
-    /** Lo último que ha dicho Jarvis. */
+    /** Lo último que ha dicho Atlas. */
     private var ultimaRespuesta = ""
 
     /** Lo último que has dicho tú. */
@@ -79,11 +79,11 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
     private val avisos = ArrayDeque<Pair<String, Boolean>>()
 
     private val principal = Handler(Looper.getMainLooper())
-    private val cliente = ClienteJarvis(BuildConfig.SERVIDOR_URL)
+    private val cliente = ClienteAtlas(BuildConfig.SERVIDOR_URL)
     private val voz = Voz(carContext, lifecycleScope, cliente::voz)
     private val oido = Oido(carContext)
     private val alLlegar: (Conversacion, List<MensajeRecibido>) -> Unit = ::alLlegarMensajes
-    private val alPulsarTarjeta: (TarjetaJarvis.Boton) -> Unit = ::alPulsarTarjeta
+    private val alPulsarTarjeta: (TarjetaAtlas.Boton) -> Unit = ::alPulsarTarjeta
 
     init {
         lifecycle.addObserver(this)
@@ -91,7 +91,7 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
 
     /**
      * PRUEBA (solo versión de depuración): manda a la navegación la URI que llegue por adb.
-     * `adb shell am broadcast -a dev.jarvis.juke.PRUEBA_NAVEGAR --es uri "geo:0,0?q=..."`
+     * `adb shell am broadcast -a dev.atlas.juke.PRUEBA_NAVEGAR --es uri "geo:0,0?q=..."`
      */
     private val pruebaNavegar = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -113,7 +113,7 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
         }
         val mensajesDe = Buzon.empezar()
         Buzon.alLlegar = alLlegar
-        TarjetaJarvis.alPulsar = alPulsarTarjeta
+        TarjetaAtlas.alPulsar = alPulsarTarjeta
         lifecycleScope.launch {
             delay(MARGEN_AL_ABRIR_MS)
             try {
@@ -130,14 +130,14 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
         }
     }
 
-    /** Al volver a la pantalla de Jarvis (tocando su icono, o desde Waze), te escucha. */
+    /** Al volver a la pantalla de Atlas (tocando su icono, o desde Waze), te escucha. */
     override fun onStart(owner: LifecycleOwner) {
-        Log.i(TAG, "Pantalla de Jarvis delante (estado $estado, conversación $enConversacion)")
+        Log.i(TAG, "Pantalla de Atlas delante (estado $estado, conversación $enConversacion)")
         alAbrir()
     }
 
     /**
-     * Jarvis se abre o vuelve a primer plano: si no está ya en una conversación, dice "Dime" y te
+     * Atlas se abre o vuelve a primer plano: si no está ya en una conversación, dice "Dime" y te
      * escucha. Con un pequeño margen para que el asistente de Google suelte el micro si ha sido
      * él quien lo ha abierto.
      */
@@ -167,8 +167,8 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
     override fun onDestroy(owner: LifecycleOwner) {
         if (BuildConfig.DEBUG) carContext.unregisterReceiver(pruebaNavegar)
         if (Buzon.alLlegar === alLlegar) Buzon.alLlegar = null
-        if (TarjetaJarvis.alPulsar === alPulsarTarjeta) TarjetaJarvis.alPulsar = null
-        TarjetaJarvis.quitar(carContext)
+        if (TarjetaAtlas.alPulsar === alPulsarTarjeta) TarjetaAtlas.alPulsar = null
+        TarjetaAtlas.quitar(carContext)
         oido.cancelar()
         voz.liberar()
     }
@@ -195,7 +195,7 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
         }
 
         val cabecera = Header.Builder()
-            .setTitle("Jarvis")
+            .setTitle("Atlas")
             .setStartHeaderAction(Action.APP_ICON)
             .build()
 
@@ -245,11 +245,11 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
         terminarConversacion()
     }
 
-    private fun alPulsarTarjeta(boton: TarjetaJarvis.Boton) {
+    private fun alPulsarTarjeta(boton: TarjetaAtlas.Boton) {
         when (boton) {
-            TarjetaJarvis.Boton.HABLAR -> alPulsarHablar()
-            TarjetaJarvis.Boton.PARAR -> alPulsarParar()
-            TarjetaJarvis.Boton.EMPEZAR -> if (!enConversacion) escuchar()
+            TarjetaAtlas.Boton.HABLAR -> alPulsarHablar()
+            TarjetaAtlas.Boton.PARAR -> alPulsarParar()
+            TarjetaAtlas.Boton.EMPEZAR -> if (!enConversacion) escuchar()
         }
     }
 
@@ -271,14 +271,14 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
     /** La tarjeta del lateral: el estado y, como mucho, lo que has dicho tú. */
     private fun actualizarTarjeta() {
         val titulo = if (porConfirmar != null && estado == Estado.ESCUCHANDO) "¿Lo envío?" else estado.nombre
-        val subtitulo = if (ultimaPregunta.isNotBlank() && estado != Estado.ESCUCHANDO) "Tú: $ultimaPregunta" else "Jarvis"
-        TarjetaJarvis.mostrar(carContext, titulo, subtitulo, estado.icono)
+        val subtitulo = if (ultimaPregunta.isNotBlank() && estado != Estado.ESCUCHANDO) "Tú: $ultimaPregunta" else "Atlas"
+        TarjetaAtlas.mostrar(carContext, titulo, subtitulo, estado.icono)
     }
 
     private fun terminarConversacion() {
         enConversacion = false
         ultimaPregunta = ""
-        TarjetaJarvis.quitar(carContext)
+        TarjetaAtlas.quitar(carContext)
         cambiar(Estado.ESPERANDO)
     }
 
@@ -398,14 +398,28 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
         val envio = respuesta.acciones.filterIsInstance<Accion.Responder>().firstOrNull()
         val destino = respuesta.acciones.filterIsInstance<Accion.Navegar>().firstOrNull()?.destino
         val parada = respuesta.acciones.filterIsInstance<Accion.Parada>().firstOrNull()?.lugar
+        val llamada = respuesta.acciones.filterIsInstance<Accion.Llamar>().firstOrNull()?.contacto
+
+        // Llamar: se busca el contacto antes de decir "Llamando", por si no está.
+        if (llamada != null) {
+            val contacto = Contactos.buscar(carContext, llamada)
+            when {
+                !Contactos.tienePermiso(carContext) -> decir("Me falta el permiso de contactos.")
+                contacto == null -> decir("No encuentro a $llamada en tus contactos.")
+                else -> decir("Llamando a ${contacto.nombre}.", despues = { llamar(contacto) })
+            }
+            return
+        }
 
         // Para contestar un mensaje basta con la pregunta de confirmación.
         if (envio != null && destino == null && parada == null) {
             pedirConfirmacion(envio)
             return
         }
-        // Las coordenadas del destino se buscan mientras Jarvis habla.
-        val punto = destino?.let { d -> lifecycleScope.async { Lugares.buscar(carContext, d) } }
+        // Las coordenadas del destino se buscan mientras Atlas habla.
+        val punto = destino?.let { d ->
+            lifecycleScope.async { Lugares.buscar(carContext, d, cerca = Ubicacion.ultima(carContext, Long.MAX_VALUE)) }
+        }
         decir(respuesta.texto, audio = respuesta.audio, despues = {
             if (destino == null && parada == null) {
                 seguir()
@@ -460,6 +474,19 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
         return abrirNavegacion(uri)
     }
 
+    /** Abre la llamada en el teléfono del coche (Android Auto la enseña en pantalla). */
+    private fun llamar(contacto: Contactos.Contacto) {
+        try {
+            Log.i(TAG, "Llamar a ${contacto.nombre}")
+            carContext.startCarApp(Intent(Intent.ACTION_DIAL, Contactos.uriLlamada(contacto)))
+            // En una llamada no tiene sentido seguir escuchando.
+            terminarConversacion()
+        } catch (e: Exception) {
+            Log.w(TAG, "No se pudo llamar", e)
+            decir("No he podido llamar.")
+        }
+    }
+
     /** Manda la orden a la app de navegación. Devuelve null si ha ido bien, o lo que hay que decir. */
     private fun abrirNavegacion(uri: String): String? = try {
         carContext.startCarApp(Intent(CarContext.ACTION_NAVIGATE, uri.toUri()))
@@ -509,7 +536,7 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
         when (Confirmacion.de(texto)) {
             Confirmacion.SI -> enviarRespuesta()
             Confirmacion.NO -> cancelarEnvio("Vale, no lo mando.")
-            // "No, dile mejor que…": se lo pasa a Jarvis como una petición nueva.
+            // "No, dile mejor que…": se lo pasa a Atlas como una petición nueva.
             Confirmacion.OTRA -> {
                 porConfirmar = null
                 preguntar(texto)
@@ -534,9 +561,9 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
             PackageManager.PERMISSION_GRANTED
 
     private companion object {
-        const val TAG = "JarvisPantalla"
+        const val TAG = "AtlasPantalla"
         const val MAX_ANUNCIO = 400
-        const val PRUEBA_NAVEGAR = "dev.jarvis.juke.PRUEBA_NAVEGAR"
+        const val PRUEBA_NAVEGAR = "dev.atlas.juke.PRUEBA_NAVEGAR"
 
         /** Espera antes de volver a escuchar si el reconocedor falla al cambiar de micro. */
         const val REINTENTO_MS = 400L
@@ -547,10 +574,10 @@ class JarvisScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycl
         /** El destino que se mandó a Waze se da por bueno durante este tiempo. */
         const val DESTINO_VALIDO_MS = 3 * 60 * 60 * 1000L
 
-        /** En una conversación, si no dices nada en este tiempo, Jarvis se calla y suelta el lateral. */
+        /** En una conversación, si no dices nada en este tiempo, Atlas se calla y suelta el lateral. */
         const val SIN_VOZ_MS = 15_000L
 
-        /** Espera al abrir Jarvis antes de escuchar, por si el asistente de Google aún tiene el micro. */
+        /** Espera al abrir Atlas antes de escuchar, por si el asistente de Google aún tiene el micro. */
         const val MARGEN_AL_ABRIR_MS = 700L
     }
 }

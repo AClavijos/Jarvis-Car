@@ -1,4 +1,4 @@
-package dev.jarvis.juke
+package dev.atlas.juke
 
 import android.Manifest
 import android.annotation.SuppressLint
@@ -35,7 +35,7 @@ sealed interface Escucha {
 /**
  * Escucha una frase y la pasa a texto con el reconocimiento de Android.
  *
- * - Con la pantalla de Jarvis delante usa el micrófono del coche (CarAudioRecord).
+ * - Con la pantalla de Atlas delante usa el micrófono del coche (CarAudioRecord).
  * - En segundo plano (con Waze o Spotify delante), Android Auto no da el micrófono del coche, así
  *   que usa el del móvil, con un servicio en primer plano ([ServicioEscucha]) que lo permite.
  *
@@ -78,7 +78,7 @@ class Oido(private val carContext: CarContext) {
 
     /**
      * Empieza a escuchar. [alTerminar] se llama una sola vez, en el hilo principal.
-     * [microDelCoche]: true con la pantalla de Jarvis delante. [sinVozMs]: si no hablas en ese
+     * [microDelCoche]: true con la pantalla de Atlas delante. [sinVozMs]: si no hablas en ese
      * tiempo, deja de escuchar.
      */
     @RequiresPermission(Manifest.permission.RECORD_AUDIO)
@@ -118,6 +118,8 @@ class Oido(private val carContext: CarContext) {
             Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-ES")
+                // Que entienda "Atlas" en vez de "a las" y parecidos.
+                putExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, arrayListOf("Atlas"))
                 putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, extremoLectura)
                 putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
                 putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
@@ -128,7 +130,7 @@ class Oido(private val carContext: CarContext) {
         )
 
         grabando = true
-        thread(name = "jarvis-micro") { grabar(fuente, extremoEscritura, miTurno, sinVozMs) }
+        thread(name = "atlas-micro") { grabar(fuente, extremoEscritura, miTurno, sinVozMs) }
     }
 
     /** Deja de escuchar ya; lo dicho hasta ahora se reconoce igualmente. */
@@ -258,7 +260,7 @@ class Oido(private val carContext: CarContext) {
     }
 
     private companion object {
-        const val TAG = "JarvisOido"
+        const val TAG = "AtlasOido"
         const val ESPERA_RESULTADO_MS = 8_000L
 
         /** Las dos fuentes dan PCM de 16 bits, mono, a 16 kHz. */

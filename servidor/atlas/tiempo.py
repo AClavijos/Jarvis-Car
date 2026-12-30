@@ -4,7 +4,7 @@ import logging
 
 import httpx
 
-log = logging.getLogger("jarvis")
+log = logging.getLogger("atlas")
 
 URL = "https://api.open-meteo.com/v1/forecast"
 

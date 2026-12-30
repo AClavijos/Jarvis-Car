@@ -1,0 +1,53 @@
+# Atlas (asistente del coche) en el NAS. Todo en uno: no hay que instalar nada más.
+#
+#   - atlas:      el servidor. Su memoria se guarda en ./datos (fuera del contenedor).
+#   - tailscale:  la red privada por la que le llega el móvil. No abre ningún puerto del NAS
+#                 ni del router: Atlas solo es visible dentro de Tailscale, como "atlas".
+#   - watchtower: cada 5 minutos mira si hay versión nueva de Atlas y la pone. Solo toca
+#                 los contenedores de este fichero (los que llevan la etiqueta).
+#
+# Arrancar: en esta carpeta, con el fichero .env al lado,  docker compose up -d
+# (o pegar este fichero en Portainer / Container Manager como "stack" y subir el .env).
+services:
+  tailscale:
+    image: tailscale/tailscale:latest
+    container_name: atlas-tailscale
+    hostname: atlas
+    restart: unless-stopped
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "true"
+      TS_HOSTNAME: atlas
+    volumes:
+      - ./tailscale:/var/lib/tailscale
+    labels:
+      com.centurylinklabs.watchtower.enable: "true"
+
+  atlas:
+    image: ghcr.io/aclavijos/atlas-servidor:latest
+    container_name: atlas
+    restart: unless-stopped
+    # Usa la red de Tailscale: el móvil lo encuentra en http://atlas:8000
+    network_mode: service:tailscale
+    depends_on:
+      - tailscale
+    env_file: .env
+    environment:
+      TZ: Europe/Madrid
+    volumes:
+      - ./datos:/app/datos
+    labels:
+      com.centurylinklabs.watchtower.enable: "true"
+
+  watchtower:
+    image: nickfedor/watchtower:latest
+    container_name: atlas-watchtower
+    restart: unless-stopped
+    environment:
+      WATCHTOWER_LABEL_ENABLE: "true"
+      WATCHTOWER_POLL_INTERVAL: "300"
+      WATCHTOWER_CLEANUP: "true"
+      TZ: Europe/Madrid
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock

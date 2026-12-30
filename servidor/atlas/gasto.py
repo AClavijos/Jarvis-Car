@@ -1,4 +1,4 @@
-"""Cuánto lleva gastado Jarvis este mes (Claude y la voz de Google) y el tope mensual.
+"""Cuánto lleva gastado Atlas este mes (Claude y la voz de Google) y el tope mensual.
 
 Es una estimación con los tokens y caracteres que devuelve cada llamada; la factura real está en
 platform.claude.com y en la consola de Google Cloud.
@@ -7,7 +7,7 @@ platform.claude.com y en la consola de Google Cloud.
 from .memoria import Memoria
 
 # Dólares por millón de tokens (entrada, salida), precios de la API de Anthropic.
-# Haiku 5.5: hasta 100K tokens de entrada por petición (las de Jarvis no llegan ni de lejos).
+# Haiku 5.5: hasta 100K tokens de entrada por petición (las de Atlas no llegan ni de lejos).
 PRECIOS_CLAUDE = {
     "claude-haiku-5-5": (0.10, 0.50),
     "claude-sonnet-5-5": (2.00, 10.00),

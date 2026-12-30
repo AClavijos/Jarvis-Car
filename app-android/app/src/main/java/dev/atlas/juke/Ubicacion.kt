@@ -1,4 +1,4 @@
-package dev.jarvis.juke
+package dev.atlas.juke
 
 import android.Manifest
 import android.content.Context
@@ -14,7 +14,7 @@ import kotlin.coroutines.resume
 /** Dónde está el móvil, sin Google Play Services: con el LocationManager de Android. */
 object Ubicacion {
 
-    private const val TAG = "JarvisUbicacion"
+    private const val TAG = "AtlasUbicacion"
 
     fun tienePermiso(context: Context): Boolean =
         context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED

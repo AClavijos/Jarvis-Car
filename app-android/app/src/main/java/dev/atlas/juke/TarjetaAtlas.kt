@@ -1,6 +1,6 @@
 @file:Suppress("DEPRECATION") // androidx.media: más sencilla que Media3 para una sesión sin reproductor
 
-package dev.jarvis.juke
+package dev.atlas.juke
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -19,29 +19,29 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.media.MediaBrowserServiceCompat
 
 /**
- * Jarvis en la tarjeta de música del lateral de Android Auto, mientras dura la conversación.
+ * Atlas en la tarjeta de música del lateral de Android Auto, mientras dura la conversación.
  *
- * Jarvis se presenta también como app de música: al empezar la conversación pasa a ser "lo que
- * suena" (toma el foco de audio y Spotify se pausa) y la tarjeta del lateral cambia a Jarvis, con
+ * Atlas se presenta también como app de música: al empezar la conversación pasa a ser "lo que
+ * suena" (toma el foco de audio y Spotify se pausa) y la tarjeta del lateral cambia a Atlas, con
  * su estado y lo que has dicho. Al acabar suelta el foco: Spotify vuelve a sonar y recupera la
  * tarjeta. Waze no se mueve en ningún momento.
  */
-object TarjetaJarvis {
+object TarjetaAtlas {
 
     /** Botones de la tarjeta. */
     enum class Boton { HABLAR, PARAR, EMPEZAR }
 
-    /** Lo que hacer al pulsar un botón de la tarjeta (lo pone la pantalla de Jarvis). */
+    /** Lo que hacer al pulsar un botón de la tarjeta (lo pone la pantalla de Atlas). */
     var alPulsar: ((Boton) -> Unit)? = null
 
-    private const val TAG = "JarvisTarjeta"
+    private const val TAG = "AtlasTarjeta"
     private var sesion: MediaSessionCompat? = null
     private var foco: AudioFocusRequest? = null
     private var visible = false
     private val imagenes = HashMap<Int, Bitmap?>()
 
     fun sesion(context: Context): MediaSessionCompat =
-        sesion ?: MediaSessionCompat(context.applicationContext, "Jarvis").also { s ->
+        sesion ?: MediaSessionCompat(context.applicationContext, "Atlas").also { s ->
             s.setCallback(object : MediaSessionCompat.Callback() {
                 override fun onPlay() = pulsar(Boton.EMPEZAR)
                 override fun onPlayFromSearch(query: String?, extras: Bundle?) = pulsar(Boton.EMPEZAR)
@@ -50,16 +50,35 @@ object TarjetaJarvis {
                 override fun onCustomAction(action: String, extras: Bundle?) =
                     pulsar(if (action == HABLAR) Boton.HABLAR else Boton.PARAR)
             })
-            s.setPlaybackState(estado(PlaybackStateCompat.STATE_STOPPED))
+            s.setPlaybackState(if (alPulsar == null) sinPantalla() else estado(PlaybackStateCompat.STATE_STOPPED))
             sesion = s
         }
 
     private fun pulsar(boton: Boton) {
         Log.i(TAG, "Pulsado $boton")
-        alPulsar?.invoke(boton)
+        val accion = alPulsar
+        if (accion == null) {
+            // Se ha entrado por la parte de música sin la pantalla de Atlas: los botones no
+            // pueden hacer nada (el micro y la conversación viven en la pantalla). Se avisa.
+            sesion?.setPlaybackState(sinPantalla())
+            return
+        }
+        accion(boton)
     }
 
-    /** Pone (o actualiza) a Jarvis en la tarjeta del lateral. */
+    /** Al abrir la parte de música: si no está la pantalla de Atlas, el aviso sale ya. */
+    fun comprobarPantalla() {
+        if (alPulsar == null && !visible) sesion?.setPlaybackState(sinPantalla())
+    }
+
+    /** Estado de error que Android Auto enseña en el reproductor, en vez de quedarse muerto. */
+    private fun sinPantalla() = PlaybackStateCompat.Builder()
+        .setState(PlaybackStateCompat.STATE_ERROR, 0, 0f)
+        .setErrorMessage(PlaybackStateCompat.ERROR_CODE_APP_ERROR, "Abre Atlas desde su icono, no desde la música.")
+        .setActions(PlaybackStateCompat.ACTION_PLAY)
+        .build()
+
+    /** Pone (o actualiza) a Atlas en la tarjeta del lateral. */
     fun mostrar(context: Context, titulo: String, subtitulo: String, @DrawableRes icono: Int) {
         val s = sesion(context)
         val imagen = imagenes.getOrPut(icono) { ContextCompat.getDrawable(context, icono)?.toBitmap(320, 320) }
@@ -83,13 +102,13 @@ object TarjetaJarvis {
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build(),
             )
-            // Oyente propio para que Android no la confunda con las peticiones de la voz de Jarvis.
+            // Oyente propio para que Android no la confunda con las peticiones de la voz de Atlas.
             .setOnAudioFocusChangeListener { cambio -> Log.i(TAG, "Foco de la tarjeta: $cambio") }
             .build().also { foco = it }
         context.getSystemService(AudioManager::class.java).requestAudioFocus(f)
     }
 
-    /** Fin de la conversación: Jarvis suelta la tarjeta y Spotify vuelve. */
+    /** Fin de la conversación: Atlas suelta la tarjeta y Spotify vuelve. */
     fun quitar(context: Context) {
         if (!visible) return
         visible = false
@@ -114,16 +133,18 @@ object TarjetaJarvis {
         .build()
 }
 
-/** La parte de "app de música" de Jarvis: Android Auto la usa para encontrar su sesión. */
-class JarvisMedia : MediaBrowserServiceCompat() {
+/** La parte de "app de música" de Atlas: Android Auto la usa para encontrar su sesión. */
+class AtlasMedia : MediaBrowserServiceCompat() {
 
     override fun onCreate() {
         super.onCreate()
-        sessionToken = TarjetaJarvis.sesion(this).sessionToken
+        sessionToken = TarjetaAtlas.sesion(this).sessionToken
     }
 
-    override fun onGetRoot(clientPackageName: String, clientUid: Int, rootHints: Bundle?) =
-        BrowserRoot("raiz", null)
+    override fun onGetRoot(clientPackageName: String, clientUid: Int, rootHints: Bundle?): BrowserRoot {
+        TarjetaAtlas.comprobarPantalla()
+        return BrowserRoot("raiz", null)
+    }
 
     override fun onLoadChildren(parentId: String, result: Result<MutableList<MediaBrowserCompat.MediaItem>>) {
         result.sendResult(mutableListOf())

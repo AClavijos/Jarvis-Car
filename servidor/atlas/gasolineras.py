@@ -17,7 +17,7 @@ from dataclasses import dataclass
 
 import httpx
 
-log = logging.getLogger("jarvis")
+log = logging.getLogger("atlas")
 
 URL = (
     "https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/"
@@ -133,6 +133,10 @@ class Gasolineras:
                 self._renovar_en_segundo_plano()
         return self._estaciones
 
+    def hay_datos(self) -> bool:
+        """False si no se han podido descargar los precios (la web del Ministerio a veces cae)."""
+        return bool(self._datos())
+
     def buscar(
         self,
         combustible: str,
@@ -141,6 +145,7 @@ class Gasolineras:
         desvio_max_min: int,
         precio_max: float | None,
         cuantas: int = 3,
+        marca: str | None = None,
     ) -> tuple[list[tuple[Estacion, float, float]], int]:
         """Las más baratas de camino y el desvío con el que se han encontrado (minutos).
 
@@ -149,7 +154,7 @@ class Gasolineras:
         """
         desvio = desvio_max_min
         while True:
-            encontradas = self._buscar(combustible, posicion, destino, desvio, precio_max, cuantas)
+            encontradas = self._buscar(combustible, posicion, destino, desvio, precio_max, cuantas, marca)
             if encontradas or desvio >= MAX_DESVIO_MIN:
                 return encontradas, desvio
             desvio = min(MAX_DESVIO_MIN, desvio * 2)
@@ -162,13 +167,17 @@ class Gasolineras:
         desvio_max_min: int,
         precio_max: float | None,
         cuantas: int,
+        marca: str | None = None,
     ) -> list[tuple[Estacion, float, float]]:
         """(estación, precio, km desde aquí), de más barata a más cara."""
         margen_km = max(1.0, desvio_max_min * KM_POR_MINUTO_DE_DESVIO)
+        buscada = marca.lower().strip() if marca else None
         candidatas = []
         for e in self._datos():
             precio = e.precios.get(combustible)
             if precio is None or (precio_max is not None and precio > precio_max):
+                continue
+            if buscada and buscada not in e.rotulo.lower():
                 continue
             if destino is None:
                 distancia = _km(posicion, e.punto)

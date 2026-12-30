@@ -1,4 +1,4 @@
-package dev.jarvis.juke
+package dev.atlas.juke
 
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -7,8 +7,8 @@ import androidx.car.app.Screen
 import androidx.car.app.Session
 import androidx.car.app.validation.HostValidator
 
-/** Punto de entrada de Android Auto: crea la sesión y la pantalla de Jarvis. */
-class JarvisCarAppService : CarAppService() {
+/** Punto de entrada de Android Auto: crea la sesión y la pantalla de Atlas. */
+class AtlasCarAppService : CarAppService() {
 
     override fun createHostValidator(): HostValidator =
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
@@ -21,11 +21,11 @@ class JarvisCarAppService : CarAppService() {
         }
 
     override fun onCreateSession(): Session = object : Session() {
-        private var pantalla: JarvisScreen? = null
+        private var pantalla: AtlasScreen? = null
 
-        override fun onCreateScreen(intent: Intent): Screen = JarvisScreen(carContext).also { pantalla = it }
+        override fun onCreateScreen(intent: Intent): Screen = AtlasScreen(carContext).also { pantalla = it }
 
-        // Jarvis ya estaba abierto y lo vuelven a abrir (por ejemplo, "abre Jarvis" a Gemini).
+        // Atlas ya estaba abierto y lo vuelven a abrir (por ejemplo, "abre Atlas" a Gemini).
         override fun onNewIntent(intent: Intent) {
             pantalla?.alAbrir()
         }

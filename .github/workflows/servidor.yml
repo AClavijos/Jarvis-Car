@@ -1,5 +1,5 @@
 # Construye la imagen del servidor en cada push a main que toque servidor/ y la sube a
-# GitHub Container Registry. El NAS la descarga con servidor/actualizar.sh.
+# GitHub Container Registry. En el NAS, el contenedor watchtower la descarga sola (nas/docker-compose.yml).
 name: Imagen del servidor
 
 on:
@@ -37,7 +37,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |
-            ghcr.io/aclavijos/jarvis-servidor:latest
-            ghcr.io/aclavijos/jarvis-servidor:${{ github.sha }}
+            ghcr.io/aclavijos/atlas-servidor:latest
+            ghcr.io/aclavijos/atlas-servidor:${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

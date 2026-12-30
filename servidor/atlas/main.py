@@ -1,8 +1,8 @@
-"""Servidor HTTP de Jarvis (FastAPI).
+"""Servidor HTTP de Atlas (FastAPI).
 
 Rutas:
-  POST /sesion   -> saludo al abrir Jarvis (la conversación se crea con el primer mensaje).
-  POST /mensaje  -> recibe lo que dice el usuario y devuelve la respuesta de Jarvis.
+  POST /sesion   -> saludo al abrir Atlas (la conversación se crea con el primer mensaje).
+  POST /mensaje  -> recibe lo que dice el usuario y devuelve la respuesta de Atlas.
   POST /voz      -> un texto en MP3 con la voz de Google (para las frases que dice el móvil).
   GET  /salud    -> comprobar que el servidor está vivo.
 """
@@ -16,26 +16,26 @@ from fastapi import BackgroundTasks, FastAPI, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from . import personalidad
-from .cerebro import Jarvis
+from .cerebro import Atlas
 from .config import cargar_config
 from .consultas import Situacion
 from .gasolineras import Punto
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-log = logging.getLogger("jarvis")
+log = logging.getLogger("atlas")
 
-estado: dict[str, Jarvis] = {}
+estado: dict[str, Atlas] = {}
 
 
 @asynccontextmanager
 async def ciclo_de_vida(app: FastAPI):
     config = cargar_config()
-    estado["jarvis"] = Jarvis(config)
-    log.info("Jarvis listo con el modelo %s (esfuerzo %s)", config.modelo, config.esfuerzo)
+    estado["atlas"] = Atlas(config)
+    log.info("Atlas listo con el modelo %s (esfuerzo %s)", config.modelo, config.esfuerzo)
     yield
 
 
-app = FastAPI(title="Jarvis", lifespan=ciclo_de_vida)
+app = FastAPI(title="Atlas", lifespan=ciclo_de_vida)
 
 
 class Posicion(BaseModel):
@@ -54,7 +54,7 @@ class PeticionSesion(BaseModel):
 
 
 class RespuestaSesion(BaseModel):
-    # None hasta el primer mensaje: abrir Jarvis sin decir nada no crea conversación.
+    # None hasta el primer mensaje: abrir Atlas sin decir nada no crea conversación.
     sesion_id: int | None
     respuesta: str
     # La respuesta en MP3 (base64) con la voz de Google, si la hay y se ha pedido.
@@ -81,7 +81,7 @@ class MensajeRecibido(BaseModel):
 class PeticionMensaje(BaseModel):
     texto: str = Field(min_length=1, max_length=4000)
     sesion_id: int | None = None
-    # Dónde está el coche y adónde va (si Jarvis lo sabe): para las gasolineras de camino.
+    # Dónde está el coche y adónde va (si Atlas lo sabe): para las gasolineras de camino.
     posicion: Posicion | None = None
     destino: Posicion | None = None
     con_voz: bool = False
@@ -94,36 +94,36 @@ class RespuestaMensaje(RespuestaSesion):
     acciones: list[dict] = Field(default_factory=list)
 
 
-def _audio(jarvis: Jarvis, texto: str, con_voz: bool) -> str | None:
-    if not con_voz or jarvis.voz is None:
+def _audio(atlas: Atlas, texto: str, con_voz: bool) -> str | None:
+    if not con_voz or atlas.voz is None:
         return None
-    mp3 = jarvis.voz.sintetizar(texto)
+    mp3 = atlas.voz.sintetizar(texto)
     return base64.b64encode(mp3).decode("ascii") if mp3 else None
 
 
 @app.get("/salud")
 def salud():
-    jarvis = estado["jarvis"]
-    return {"ok": True, "modelo": jarvis.config.modelo, "voz": jarvis.voz is not None}
+    atlas = estado["atlas"]
+    return {"ok": True, "modelo": atlas.config.modelo, "voz": atlas.voz is not None}
 
 
 @app.post("/sesion", response_model=RespuestaSesion)
 def abrir_sesion(tareas: BackgroundTasks, peticion: PeticionSesion | None = None):
-    jarvis = estado["jarvis"]
+    atlas = estado["atlas"]
     peticion = peticion or PeticionSesion()
-    saludo = jarvis.saludo(
+    saludo = atlas.saludo(
         peticion.posicion.punto() if peticion.posicion else None,
         [n[:100] for n in peticion.mensajes_de],
     )
     # Las conversaciones anteriores se resumen después de contestar, para no retrasar el saludo.
-    tareas.add_task(jarvis.resumir_pendientes)
-    return RespuestaSesion(sesion_id=None, respuesta=saludo, audio=_audio(jarvis, saludo, peticion.con_voz))
+    tareas.add_task(atlas.resumir_pendientes)
+    return RespuestaSesion(sesion_id=None, respuesta=saludo, audio=_audio(atlas, saludo, peticion.con_voz))
 
 
 @app.post("/voz")
 def voz(peticion: PeticionVoz):
-    jarvis = estado["jarvis"]
-    mp3 = jarvis.voz.sintetizar(peticion.texto) if jarvis.voz else None
+    atlas = estado["atlas"]
+    mp3 = atlas.voz.sintetizar(peticion.texto) if atlas.voz else None
     if not mp3:
         raise HTTPException(503, "Sin voz de Google.")
     return Response(content=mp3, media_type="audio/mpeg")
@@ -131,21 +131,21 @@ def voz(peticion: PeticionVoz):
 
 @app.post("/mensaje", response_model=RespuestaMensaje)
 def mensaje(peticion: PeticionMensaje, tareas: BackgroundTasks):
-    jarvis = estado["jarvis"]
+    atlas = estado["atlas"]
     recibidos = personalidad.texto_recibidos([m.model_dump() for m in peticion.recibidos])
     try:
         situacion = Situacion(
             posicion=peticion.posicion.punto() if peticion.posicion else None,
             destino=peticion.destino.punto() if peticion.destino else None,
         )
-        sesion_id, respuesta, acciones = jarvis.responder(
+        sesion_id, respuesta, acciones = atlas.responder(
             peticion.sesion_id, peticion.texto.strip(), recibidos, situacion
         )
     except anthropic.AuthenticationError:
-        log.error("Clave de API no válida (revisa JARVIS_API_KEY)")
+        log.error("Clave de API no válida (revisa ATLAS_API_KEY)")
         raise HTTPException(500, "Tengo un problema con la clave de la API.") from None
     except anthropic.NotFoundError:
-        log.error("Modelo no encontrado: %s", jarvis.config.modelo)
+        log.error("Modelo no encontrado: %s", atlas.config.modelo)
         raise HTTPException(500, "El modelo configurado no existe. Revisa config.toml.") from None
     except anthropic.RateLimitError:
         raise HTTPException(503, "Voy un poco saturado. Pregúntame otra vez en un momento.") from None
@@ -160,10 +160,10 @@ def mensaje(peticion: PeticionMensaje, tareas: BackgroundTasks):
         raise HTTPException(503, "No llego a internet. Prueba en un momento.") from None
 
     # Si la conversación anterior se cerró por larga, se resume en segundo plano.
-    tareas.add_task(jarvis.resumir_pendientes, excepto=sesion_id)
+    tareas.add_task(atlas.resumir_pendientes, excepto=sesion_id)
     return RespuestaMensaje(
         sesion_id=sesion_id,
         respuesta=respuesta,
         acciones=acciones,
-        audio=_audio(jarvis, respuesta, peticion.con_voz),
+        audio=_audio(atlas, respuesta, peticion.con_voz),
     )

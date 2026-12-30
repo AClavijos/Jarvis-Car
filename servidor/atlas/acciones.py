@@ -6,14 +6,15 @@ decir la respuesta en voz alta.
 """
 
 from .herramientas import ErrorHerramienta
-from .spotify import ErrorSpotify, Spotify
+from .spotify import PARECIDO_MINIMO, ErrorSpotify, Spotify
 
 MUSICA = [
     {
         "name": "poner_musica",
         "description": (
-            "Pone música en Spotify en el móvil: una canción, un artista, un álbum o una playlist "
-            "(también las suyas). Devuelve lo que ha puesto."
+            "Pone algo en Spotify en el móvil: una canción, un artista, un álbum, una playlist "
+            "(también las suyas), un podcast o sus canciones que le gustan. Devuelve lo que ha "
+            "puesto de verdad, que puede no ser lo pedido."
         ),
         "input_schema": {
             "type": "object",
@@ -22,13 +23,18 @@ MUSICA = [
                     "type": "string",
                     "description": (
                         "Lo que hay que buscar, como se escribiría en el buscador de Spotify: "
-                        "'Estopa', 'Como Camarón Estopa', 'mi playlist Coche'."
+                        "'Estopa', 'Como Camarón Estopa', 'mi playlist Coche', 'Crims'. Con "
+                        "mis_canciones, cadena vacía."
                     ),
                 },
                 "tipo": {
                     "type": "string",
-                    "enum": ["cancion", "artista", "album", "playlist", "cualquiera"],
-                    "description": "Qué es lo que pide. 'cualquiera' si no está claro.",
+                    "enum": ["cancion", "artista", "album", "playlist", "podcast", "mis_canciones", "cualquiera"],
+                    "description": (
+                        "Qué es lo que pide. mis_canciones: 'mis canciones', 'las que me gustan', "
+                        "'mi música', o 'pon música' sin decir qué. podcast: programas y episodios. "
+                        "'cualquiera' si no está claro."
+                    ),
                 },
             },
             "required": ["consulta", "tipo"],
@@ -102,6 +108,25 @@ MOVIL = [
         "strict": True,
     },
     {
+        "name": "llamar",
+        "description": (
+            "Llama por teléfono a un contacto de su agenda. El móvil busca el contacto y abre la "
+            "llamada en la pantalla del coche cuando acabes de hablar."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "contacto": {
+                    "type": "string",
+                    "description": "Nombre del contacto como lo ha dicho ('Alex flan', 'mamá', 'Gerard').",
+                }
+            },
+            "required": ["contacto"],
+            "additionalProperties": False,
+        },
+        "strict": True,
+    },
+    {
         "name": "responder_mensaje",
         "description": (
             "Contesta por texto a una conversación de la lista de mensajes recibidos (WhatsApp, "
@@ -143,6 +168,10 @@ _RESULTADOS = {
         "Enviado al móvil: Waze le preguntará en pantalla cuando termines de hablar. Termina "
         "con 'Toca Añadir parada.' y nada más. No digas que ya está añadida."
     ),
+    "llamar": (
+        "Enviado al móvil: buscará el contacto y llamará cuando termines de hablar (si no lo "
+        "encuentra, lo dirá él). Di solo 'Llamando.'"
+    ),
     "responder_mensaje": (
         "Preparado: el móvil le leerá el mensaje y le pedirá confirmación. No añadas nada: "
         "contesta solo 'Vale'."
@@ -154,12 +183,19 @@ def musica(spotify: Spotify | None, nombre: str, entrada: dict) -> str:
     """Ejecuta poner_musica o controlar_musica en Spotify y devuelve el resultado para Claude."""
     if spotify is None:
         raise ErrorHerramienta(
-            "Spotify todavía no está vinculado con Jarvis (falta configurarlo en el servidor)."
+            "Spotify todavía no está vinculado con Atlas (falta configurarlo en el servidor)."
         )
     try:
         if nombre == "poner_musica":
-            puesto = spotify.poner(str(entrada["consulta"]).strip(), str(entrada["tipo"]))
-            return f"Sonando {puesto}. Confírmalo en dos o tres palabras ('Estopa, marchando.')."
+            consulta = str(entrada["consulta"]).strip()
+            puesto, parecido = spotify.poner(consulta, str(entrada["tipo"]))
+            if parecido < PARECIDO_MINIMO:
+                return (
+                    f"Ojo: ha sonado {puesto}, que no parece lo que pidió ('{consulta}'). Dile en "
+                    "pocas palabras qué suena de verdad y pregunta si busca otra cosa; no digas "
+                    "que suena lo que pidió."
+                )
+            return f"Sonando {puesto}. Confírmalo en dos o tres palabras con lo que suena ('Estopa, marchando.')."
         spotify.controlar(str(entrada["orden"]))
         return "Hecho. Confírmalo en una palabra o no digas nada más que 'Hecho.'"
     except ErrorSpotify as e:

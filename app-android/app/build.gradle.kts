@@ -2,14 +2,14 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
-val servidor = providers.gradleProperty("jarvis.servidor").get()
+val servidor = providers.gradleProperty("atlas.servidor").get()
 
 android {
-    namespace = "dev.jarvis.juke"
+    namespace = "dev.atlas.juke"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "dev.jarvis.juke"
+        applicationId = "dev.atlas.juke"
         // 33 = Android 13: a partir de ahí el reconocimiento de voz acepta el audio del coche.
         minSdk = 33
         targetSdk = 36

@@ -1,4 +1,4 @@
-package dev.jarvis.juke
+package dev.atlas.juke
 
 import java.text.Normalizer
 
@@ -28,7 +28,7 @@ enum class Confirmacion {
             return when {
                 palabras.size <= 4 && palabras.first() in NO_PALABRAS -> NO
                 !hayNo && (empiezaSi || cortaConSi) -> SI
-                else -> OTRA // ante la duda no se envía: Jarvis lo trata como una petición nueva
+                else -> OTRA // ante la duda no se envía: Atlas lo trata como una petición nueva
             }
         }
     }

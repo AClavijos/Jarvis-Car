@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@color/jarvis_fondo" />
+    <background android:drawable="@color/atlas_fondo" />
     <foreground android:drawable="@drawable/ic_launcher_foreground" />
     <!-- Para los iconos temáticos de Android 13+: solo cuenta la forma. -->
     <monochrome android:drawable="@drawable/ic_launcher_foreground" />

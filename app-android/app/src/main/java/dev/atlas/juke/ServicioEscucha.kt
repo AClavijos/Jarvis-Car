@@ -1,4 +1,4 @@
-package dev.jarvis.juke
+package dev.atlas.juke
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -14,9 +14,9 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Servicio en primer plano de tipo micrófono: mientras está en marcha, Android deja a Jarvis usar
+ * Servicio en primer plano de tipo micrófono: mientras está en marcha, Android deja a Atlas usar
  * el micro del móvil aunque su pantalla no esté delante (con Waze o Spotify en el coche).
- * Muestra el aviso "Jarvis te escucha" en el móvil. No graba él: solo da el permiso; graba [Oido].
+ * Muestra el aviso "Atlas te escucha" en el móvil. No graba él: solo da el permiso; graba [Oido].
  */
 class ServicioEscucha : Service() {
 
@@ -25,11 +25,11 @@ class ServicioEscucha : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val gestor = getSystemService(NotificationManager::class.java)
         gestor.createNotificationChannel(
-            NotificationChannel(CANAL, "Jarvis escuchando", NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(CANAL, "Atlas escuchando", NotificationManager.IMPORTANCE_LOW),
         )
         val aviso = Notification.Builder(this, CANAL)
             .setSmallIcon(R.drawable.ic_mic)
-            .setContentTitle("Jarvis te escucha")
+            .setContentTitle("Atlas te escucha")
             .setOngoing(true)
             .build()
         try {
@@ -42,8 +42,8 @@ class ServicioEscucha : Service() {
     }
 
     companion object {
-        private const val TAG = "JarvisEscucha"
-        private const val CANAL = "jarvis_escucha"
+        private const val TAG = "AtlasEscucha"
+        private const val CANAL = "atlas_escucha"
 
         @Volatile
         private var listo = CountDownLatch(1)

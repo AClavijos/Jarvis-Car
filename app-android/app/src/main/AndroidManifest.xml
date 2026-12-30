@@ -3,17 +3,19 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <!-- Para escuchar con el micro del móvil cuando Jarvis está en segundo plano (ServicioEscucha). -->
+    <!-- Para escuchar con el micro del móvil cuando Atlas está en segundo plano (ServicioEscucha). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <!-- Ubicación: gasolineras de camino, el tiempo del saludo y dónde has aparcado (esta última,
-         al bajar del coche con Jarvis cerrado, necesita "todo el tiempo"). -->
+         al bajar del coche con Atlas cerrado, necesita "todo el tiempo"). -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <!-- Saber cuándo se desconecta el Bluetooth del coche (para guardar dónde has aparcado). -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Para llamar: buscar el número del contacto que dices. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
 
     <!-- Para poder encontrar el reconocimiento de voz y la voz del sistema (Android 11+). -->
     <queries>
@@ -33,7 +35,7 @@
         android:label="@string/app_name"
         android:usesCleartextTraffic="true">
 
-        <!-- Pantalla en el móvil: permisos y estado. También le da a Jarvis un icono en el móvil,
+        <!-- Pantalla en el móvil: permisos y estado. También le da a Atlas un icono en el móvil,
              para que el asistente de Google sepa que la app existe. -->
         <activity
             android:name=".AjustesActivity"
@@ -43,7 +45,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- "Pon … en Jarvis" por voz: empieza una conversación. -->
+            <!-- "Pon … en Atlas" por voz: empieza una conversación. -->
             <intent-filter>
                 <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -60,7 +62,7 @@
             android:value="5" />
 
         <service
-            android:name=".JarvisCarAppService"
+            android:name=".AtlasCarAppService"
             android:exported="true">
             <intent-filter>
                 <action android:name="androidx.car.app.CarAppService" />
@@ -68,16 +70,17 @@
             </intent-filter>
         </service>
 
-        <!-- Jarvis también como app de música: ocupa la tarjeta del lateral durante la conversación. -->
+        <!-- Atlas también como app de música: ocupa la tarjeta del lateral durante la conversación. -->
         <service
-            android:name=".JarvisMedia"
-            android:exported="true">
+            android:name=".AtlasMedia"
+            android:exported="true"
+            android:label="@string/nombre_tarjeta">
             <intent-filter>
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
 
-        <!-- Da permiso para usar el micro del móvil con Jarvis en segundo plano. -->
+        <!-- Da permiso para usar el micro del móvil con Atlas en segundo plano. -->
         <service
             android:name=".ServicioEscucha"
             android:exported="false"
@@ -93,7 +96,7 @@
         </receiver>
 
         <!-- Lee los mensajes de WhatsApp, Telegram, Discord…
-             Se activa a mano: Ajustes → Notificaciones → Acceso a notificaciones → Jarvis. -->
+             Se activa a mano: Ajustes → Notificaciones → Acceso a notificaciones → Atlas. -->
         <service
             android:name=".OyenteNotificaciones"
             android:exported="true"

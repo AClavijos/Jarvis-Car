@@ -1,4 +1,4 @@
-package dev.jarvis.juke
+package dev.atlas.juke
 
 import android.app.Notification
 import android.app.PendingIntent
@@ -29,7 +29,7 @@ class Conversacion(
 
 /**
  * Los mensajes que llegan al móvil, solo en memoria (no se guardan en ningún sitio).
- * Lo rellena [OyenteNotificaciones] y lo usa la pantalla de Jarvis. Todo en el hilo principal.
+ * Lo rellena [OyenteNotificaciones] y lo usa la pantalla de Atlas. Todo en el hilo principal.
  */
 object Buzon {
 
@@ -42,7 +42,7 @@ object Buzon {
         "org.thoughtcrime.securesms" to "Signal",
     )
 
-    private const val TAG = "JarvisBuzon"
+    private const val TAG = "AtlasBuzon"
     private const val MAX_SIN_ENVIAR = 30
     private const val OLVIDAR_TRAS_MS = 6 * 60 * 60 * 1000L
     private const val RECIENTES_MS = 2 * 60 * 60 * 1000L
@@ -61,7 +61,7 @@ object Buzon {
         context.packageName in NotificationManagerCompat.getEnabledListenerPackages(context)
 
     /**
-     * Al abrir Jarvis: se olvida lo que llegó hace más de [RECIENTES_MS]; lo reciente se queda
+     * Al abrir Atlas: se olvida lo que llegó hace más de [RECIENTES_MS]; lo reciente se queda
      * pendiente (va al servidor con la siguiente pregunta, por si dices "léemelos").
      * Devuelve de quién es, para el saludo ("Mensajes de Laura y Marc").
      */

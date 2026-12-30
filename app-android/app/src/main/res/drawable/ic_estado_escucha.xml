@@ -8,6 +8,6 @@
     <path
         android:pathData="M12,21.5 V26.5 M18,16.5 V31.5 M24,11.5 V36.5 M30,15.5 V32.5 M36,19.5 V28.5"
         android:strokeWidth="3"
-        android:strokeColor="@color/jarvis_acento"
+        android:strokeColor="@color/atlas_acento"
         android:strokeLineCap="round" />
 </vector>

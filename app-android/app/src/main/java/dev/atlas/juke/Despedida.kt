@@ -1,4 +1,4 @@
-package dev.jarvis.juke
+package dev.atlas.juke
 
 import java.text.Normalizer
 
@@ -15,7 +15,7 @@ object Despedida {
 
     // Palabras que acompañan sin cambiar el sentido: "vale, gracias gordito", "muchas gracias, tío".
     private val RELLENO = setOf(
-        "gordito", "jarvis", "tio", "colega", "crack", "hermano", "vale", "ok", "okey", "venga", "bueno",
+        "gordito", "atlas", "tio", "colega", "crack", "hermano", "vale", "ok", "okey", "venga", "bueno",
         "pues", "muchas", "mil", "ya", "de", "momento", "por", "ahora", "nada",
     )
 

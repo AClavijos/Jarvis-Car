@@ -1,0 +1,24 @@
+ATLAS EN EL NAS
+===============
+
+Que hay en esta carpeta
+  docker-compose.yml   los tres contenedores (Atlas, Tailscale y el actualizador)
+  .env                 las claves (Claude, Spotify, voz de Google y Tailscale). No compartir.
+  datos/atlas.db       la memoria de Atlas
+
+Como se arranca
+  1. Copiar la carpeta entera al NAS (por ejemplo a /volume1/docker/atlas).
+  2. En esa carpeta:   docker compose up -d
+     (o en Portainer / Container Manager: crear un "stack" con docker-compose.yml y el .env)
+  3. Listo. En un minuto aparece una maquina "atlas" en Tailscale.
+
+No abre ningun puerto del NAS ni del router: solo se llega por Tailscale.
+Se actualiza solo (cada 5 minutos mira si hay version nueva).
+Usa poca cosa: unos 150 MB de RAM y menos de 1 GB de disco.
+
+Comprobar que va
+  docker logs atlas            tiene que acabar en "Atlas listo con el modelo ..."
+  docker ps                    atlas, atlas-tailscale y atlas-watchtower en "Up"
+
+Parar / quitar
+  docker compose down          (la memoria se queda en ./datos)

@@ -1,4 +1,4 @@
-"""Cerebro de Jarvis: llamadas a Claude, bucle de herramientas, sesiones y resúmenes."""
+"""Cerebro de Atlas: llamadas a Claude, bucle de herramientas, sesiones y resúmenes."""
 
 import logging
 import threading
@@ -13,7 +13,7 @@ from .memoria import Memoria
 from .spotify import Spotify
 from .voz import Voz
 
-log = logging.getLogger("jarvis")
+log = logging.getLogger("atlas")
 
 # Máximo de idas y vueltas con herramientas en un mismo turno, para no quedarse en bucle.
 MAX_VUELTAS = 8
@@ -24,7 +24,7 @@ RESPUESTA_LIO = "Uf, me he liado con eso. ¿Me lo repites de otra forma?"
 RESPUESTA_RECHAZO = "Con eso no te puedo ayudar."
 RESPUESTA_TOPE = "Este mes he llegado al tope de gasto."
 
-# Si Jarvis lleva este tiempo sin abrirse, el siguiente saludo es "de inicio de viaje" (con el tiempo).
+# Si Atlas lleva este tiempo sin abrirse, el siguiente saludo es "de inicio de viaje" (con el tiempo).
 HUECO_VIAJE_S = 2 * 60 * 60
 
 # Herramientas cuyo contenido ya queda en la memoria, marcadas así en el texto que se resume.
@@ -34,7 +34,7 @@ GUARDADOS = {
 }
 
 
-class Jarvis:
+class Atlas:
     def __init__(self, config: Config):
         self.config = config
         self.memoria = Memoria(config.base_de_datos, config.zona_horaria)
@@ -67,7 +67,7 @@ class Jarvis:
     # ---------- Sesiones ----------
 
     def saludo(self, posicion=None, mensajes_de: list[str] | None = None) -> str:
-        """Saludo al abrir Jarvis. La conversación no se crea hasta el primer mensaje.
+        """Saludo al abrir Atlas. La conversación no se crea hasta el primer mensaje.
 
         En el primer saludo de cada viaje (si hace rato que no se abre) va con el resumen: el
         tiempo y de quién hay mensajes. Si se abre a menudo, solo "Dime".
@@ -141,7 +141,7 @@ class Jarvis:
 
         `recibidos` son los mensajes que han llegado al móvil desde la última vez, ya en texto.
         Devuelve el id de sesión (puede ser otro), la respuesta y las acciones para el móvil.
-        La sesión se crea aquí, con el primer mensaje: abrir Jarvis sin decir nada no deja nada.
+        La sesión se crea aquí, con el primer mensaje: abrir Atlas sin decir nada no deja nada.
         """
         if self.tope_superado():
             log.warning("Tope de gasto del mes alcanzado: no se llama a la API")
@@ -154,7 +154,7 @@ class Jarvis:
                 if not self.memoria.mensajes(sesion_id):
                     raise
                 # Historial que la API ya no acepta: se cierra y se sigue en una sesión nueva
-                # antes que dejar a Jarvis atascado hasta que se abra otra.
+                # antes que dejar a Atlas atascado hasta que se abra otra.
                 log.error("Sesión %s rechazada por la API (%s); se sigue en otra", sesion_id, e.message)
                 self.memoria.cerrar_sesion(sesion_id)
         sesion_id = self.memoria.crear_sesion()
@@ -308,7 +308,7 @@ class Jarvis:
     def _resumir(self, sesion_id: int) -> None:
         lineas = []
         for mensaje in self.memoria.mensajes(sesion_id):
-            quien = "Usuario" if mensaje["role"] == "user" else "Jarvis"
+            quien = "Usuario" if mensaje["role"] == "user" else "Atlas"
             for bloque in mensaje["content"]:
                 if bloque.get("type") == "text" and bloque.get("text", "").startswith(
                     personalidad.ETIQUETA_RECIBIDOS

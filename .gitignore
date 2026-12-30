@@ -3,6 +3,10 @@
 .env.*
 !.env.example
 
+# Paquete para el NAS (lleva las claves y la memoria): nunca a GitHub
+nas/paquete/
+nas/*.zip
+
 # Entornos virtuales
 .venv/
 venv/

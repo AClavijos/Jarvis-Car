@@ -1,4 +1,4 @@
-package dev.jarvis.juke
+package dev.atlas.juke
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -16,7 +16,7 @@ import java.time.format.DateTimeFormatter
 class ErrorServidor(mensaje: String) : Exception(mensaje)
 
 /**
- * Lo que contesta Jarvis: el texto que se dice, lo que hay que hacer después y, si el servidor
+ * Lo que contesta Atlas: el texto que se dice, lo que hay que hacer después y, si el servidor
  * tiene la voz de Google, el audio en MP3 (si no, el móvil lo dice con su voz).
  */
 data class Respuesta(val texto: String, val acciones: List<Accion>, val audio: ByteArray? = null)
@@ -26,12 +26,14 @@ sealed interface Accion {
     data class Navegar(val destino: String) : Accion
     data class Parada(val lugar: String) : Accion
     data class Responder(val conversacion: String, val texto: String) : Accion
+    data class Llamar(val contacto: String) : Accion
 
     companion object {
         /** null si es una acción que esta versión de la app no conoce. */
         fun de(j: JSONObject): Accion? = when (j.optString("accion")) {
             "navegar" -> Navegar(j.getString("destino"))
             "anadir_parada" -> Parada(j.getString("lugar"))
+            "llamar" -> Llamar(j.getString("contacto"))
             "responder_mensaje" -> Responder(j.getString("conversacion"), j.getString("texto"))
             else -> null
         }
@@ -40,8 +42,8 @@ sealed interface Accion {
 
 private val HORA = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault())
 
-/** Habla con el servidor de Jarvis (rutas /sesion y /mensaje). */
-class ClienteJarvis(private val urlBase: String) {
+/** Habla con el servidor de Atlas (rutas /sesion y /mensaje). */
+class ClienteAtlas(private val urlBase: String) {
 
     private var sesionId: Int? = null
 
@@ -101,7 +103,7 @@ class ClienteJarvis(private val urlBase: String) {
 
     /**
      * Manda lo que ha dicho el usuario, junto con los mensajes que han llegado al móvil desde la
-     * última vez, y devuelve la respuesta de Jarvis.
+     * última vez, y devuelve la respuesta de Atlas.
      */
     suspend fun enviar(
         texto: String,
@@ -161,13 +163,13 @@ class ClienteJarvis(private val urlBase: String) {
                 val flujo = if (codigo in 200..299) con.inputStream else con.errorStream
                 val texto = flujo?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
                 if (codigo !in 200..299) {
-                    // FastAPI devuelve {"detail": "..."}; el servidor de Jarvis lo escribe para decirlo en voz alta.
+                    // FastAPI devuelve {"detail": "..."}; el servidor de Atlas lo escribe para decirlo en voz alta.
                     val detalle = runCatching { JSONObject(texto).opt("detail") as? String }.getOrNull()
                     throw ErrorServidor(detalle ?: "El servidor ha dado un error.")
                 }
                 JSONObject(texto)
             } catch (e: IOException) {
-                throw ErrorServidor("No llego al servidor de Jarvis. Revisa la conexión.")
+                throw ErrorServidor("No llego al servidor de Atlas. Revisa la conexión.")
             } finally {
                 con.disconnect()
             }

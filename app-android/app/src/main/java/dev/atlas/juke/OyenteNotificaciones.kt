@@ -1,4 +1,4 @@
-package dev.jarvis.juke
+package dev.atlas.juke
 
 import android.app.Notification
 import android.service.notification.NotificationListenerService
@@ -7,7 +7,7 @@ import androidx.core.app.NotificationCompat
 
 /**
  * Lee las notificaciones de las apps de mensajería ([Buzon.APPS]) y pasa los mensajes al [Buzon].
- * Necesita que actives "Acceso a notificaciones" para Jarvis en los ajustes del móvil.
+ * Necesita que actives "Acceso a notificaciones" para Atlas en los ajustes del móvil.
  */
 class OyenteNotificaciones : NotificationListenerService() {
 
@@ -16,6 +16,7 @@ class OyenteNotificaciones : NotificationListenerService() {
         val n = sbn.notification
         // El resumen de grupo ("5 mensajes de 3 chats") y los avisos fijos no son mensajes.
         if (n.flags and (Notification.FLAG_GROUP_SUMMARY or Notification.FLAG_ONGOING_EVENT) != 0) return
+        if (esAvisoDeSistema(sbn.packageName, n)) return
 
         val responder = botonResponder(n)
         val estilo = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n)
@@ -46,6 +47,34 @@ class OyenteNotificaciones : NotificationListenerService() {
                 listOf(MensajeRecibido(titulo, texto, sbn.postTime)), responder,
             )
         }
+    }
+
+    /**
+     * Avisos de la propia app que no son mensajes de nadie: "Checking for new messages" de
+     * WhatsApp, "Te has unido al canal de voz" de Discord, llamadas, subidas, copias…
+     */
+    private fun esAvisoDeSistema(paquete: String, n: Notification): Boolean {
+        if (n.category in CATEGORIAS_DE_SISTEMA) return true
+        val titulo = n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+        val texto = n.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+        // Con el nombre de la app como título no hay remitente: es la app hablando.
+        val nombreApp = Buzon.APPS[paquete]
+        if (nombreApp != null && titulo.equals(nombreApp, ignoreCase = true)) return true
+        return AVISOS.any { it.containsMatchIn(texto) }
+    }
+
+    private companion object {
+        val CATEGORIAS_DE_SISTEMA = setOf(
+            Notification.CATEGORY_SERVICE, Notification.CATEGORY_PROGRESS, Notification.CATEGORY_STATUS,
+            Notification.CATEGORY_CALL, Notification.CATEGORY_MISSED_CALL, Notification.CATEGORY_SYSTEM,
+        )
+        val AVISOS = listOf(
+            Regex("^checking for new (messages|calls)", RegexOption.IGNORE_CASE),
+            Regex("buscando (mensajes|llamadas) nuev", RegexOption.IGNORE_CASE),
+            Regex("canal de voz|voice channel", RegexOption.IGNORE_CASE),
+            Regex("^🔊"),
+            Regex("copia de seguridad|backup", RegexOption.IGNORE_CASE),
+        )
     }
 
     /** El botón "Responder" de la notificación, si lo tiene. */

@@ -1,4 +1,4 @@
-"""Memoria de Jarvis en SQLite: datos, recordatorios y conversaciones con su resumen."""
+"""Memoria de Atlas en SQLite: datos, recordatorios y conversaciones con su resumen."""
 
 import json
 import sqlite3

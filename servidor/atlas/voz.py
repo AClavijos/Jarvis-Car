@@ -1,4 +1,4 @@
-"""La voz de Jarvis con Google Cloud Text-to-Speech (voces Chirp 3 HD).
+"""La voz de Atlas con Google Cloud Text-to-Speech (voces Chirp 3 HD).
 
 La clave va en .env (GOOGLE_TTS_API_KEY), nunca en la app: el móvil pide el audio al servidor.
 Sin clave, o si Google falla, el móvil usa su voz de siempre.
@@ -10,10 +10,10 @@ import threading
 
 import httpx
 
-log = logging.getLogger("jarvis")
+log = logging.getLogger("atlas")
 
 URL = "https://texttospeech.googleapis.com/v1/text:synthesize"
-MAX_CARACTERES = 2000  # una respuesta de Jarvis nunca debería acercarse a esto
+MAX_CARACTERES = 2000  # una respuesta de Atlas nunca debería acercarse a esto
 
 
 class Voz:

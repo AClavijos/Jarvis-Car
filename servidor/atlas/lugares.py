@@ -8,7 +8,7 @@ import httpx
 
 from .gasolineras import Punto
 
-log = logging.getLogger("jarvis")
+log = logging.getLogger("atlas")
 
 URL = "https://geocoding-api.open-meteo.com/v1/search"
 

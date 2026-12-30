@@ -1,4 +1,4 @@
-package dev.jarvis.juke
+package dev.atlas.juke
 
 import android.Manifest
 import android.app.NotificationChannel
@@ -24,7 +24,7 @@ import kotlin.coroutines.resume
 /** Dónde aparcaste: se guarda al desconectarse el móvil del Bluetooth del coche. Todo en el móvil. */
 object Aparcamiento {
 
-    private const val TAG = "JarvisAparcamiento"
+    private const val TAG = "AtlasAparcamiento"
     private const val PREFS = "aparcamiento"
     private const val CANAL = "aparcamiento"
     private const val AVISO = 2

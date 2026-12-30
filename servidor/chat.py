@@ -1,4 +1,4 @@
-"""Cliente de terminal para probar Jarvis contra el servidor, como hará la app del coche.
+"""Cliente de terminal para probar Atlas contra el servidor, como hará la app del coche.
 
 Uso:  python chat.py                      (servidor en http://127.0.0.1:8000)
       python chat.py http://nas:8000      (otro servidor)
@@ -34,7 +34,7 @@ def main() -> None:
     except urllib.error.URLError:
         sys.exit(f"No se puede conectar con {URL}. ¿Está arrancado el servidor?")
     sesion_id = r["sesion_id"]
-    print(f"Jarvis: {r['respuesta']}\n")
+    print(f"Atlas: {r['respuesta']}\n")
 
     while True:
         try:
@@ -49,7 +49,7 @@ def main() -> None:
         if texto.lower() == "nueva":
             r = post("/sesion")
             sesion_id = r["sesion_id"]
-            print(f"\n--- conversación nueva ---\nJarvis: {r['respuesta']}\n")
+            print(f"\n--- conversación nueva ---\nAtlas: {r['respuesta']}\n")
             continue
 
         r = post("/mensaje", {"texto": texto, "sesion_id": sesion_id})
@@ -57,7 +57,7 @@ def main() -> None:
             print(f"[error {r['error']}]\n")
             continue
         sesion_id = r["sesion_id"]
-        print(f"Jarvis: {r['respuesta']}")
+        print(f"Atlas: {r['respuesta']}")
         for accion in r.get("acciones", []):
             print(f"  [para el móvil: {json.dumps(accion, ensure_ascii=False)}]")
         print()
